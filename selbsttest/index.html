@@ -265,9 +265,9 @@ function senden() {
   }
   var b = h('div', { class: 'card' },
     box('videos', 'Ich habe die 6 Sprungvideos (3× CMJ, 3× Squat Jump) in Zeitlupe aufgenommen.'),
-    box('einw', 'Ich bin einverstanden, dass Justus Böhm (PERFORM.) meine Videos und Werte zur Auswertung und für meinen Report nutzt. Die Übertragung läuft über WhatsApp (Meta). Die Videos werden nicht veröffentlicht und spätestens 4 Wochen nach meinem Report gelöscht.'),
+    box('einw', 'Ich bin einverstanden, dass Justus Böhm (PERFORM.) meine Videos und Werte zur Auswertung und für meinen Report nutzt. Ich schicke sie selbst, zum Beispiel über WhatsApp (Meta), die Videos auch per Cloud-Link. Justus veröffentlicht die Videos nicht und löscht seine Kopien spätestens 4 Wochen nach meinem Report. Meine Originale, meinen Chat und meine Cloud-Dateien lösche ich selbst. Ich kann die Einwilligung jederzeit widerrufen.'),
     box('u18', 'Ich bin unter 18.'));
-  if (S.u18) b.appendChild(box('eltern', 'Ein Elternteil hat Justus sein Einverständnis zum Test und zur Auswertung meiner Videos gegeben (z. B. per Nachricht bei der Bestellung).'));
+  if (S.u18) b.appendChild(box('eltern', 'Ein Elternteil hat Justus direkt zugestimmt: zum Test und dazu, dass er meine Werte und Videos auswertet.'));
   app.appendChild(b);
 
   var p = check();

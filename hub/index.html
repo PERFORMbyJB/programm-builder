@@ -508,7 +508,7 @@ var DONE_AT = {};
 Object.keys(AUTO).forEach(function (k) { AUTO[k].forEach(function (s) { DONE_AT[s.fk] = s.done; }); });
 var REC = { Bw: 'Montags-Rückmeldung da? → Plan anpassen', Bm: 'Rechnung', Br: 'Re-Test' };
 var TASK_TPL = { Bw: 'ab-bw', A1n: 'ab-a1n', A3z: 'ab-zr', A4p: 'ab-pdf', ck3: 'ab-a6', ck6: 'ab-a7', B1n: 'ab-b1n', B3s: 'ab-b3', B3u: 'ab-b3n', B5z: 'ab-zr', Bm: 'ab-b5', Br: 'ab-b6' };
-var STEP_TPL = { A1: ['ab-a1', 'ab-a1n'], A2: ['ab-a2k'], A3: ['ab-a3', 'ab-zr'], A4: ['ab-pdf'], A5: ['ab-a5'], A6: ['ab-a6'], A7: ['ab-a7'],
+var STEP_TPL = { A1: ['ab-a1u', 'ab-a1e', 'ab-a1', 'ab-a1n'], A2: ['ab-a2k'], A3: ['ab-a3', 'ab-zr'], A4: ['ab-pdf'], A5: ['ab-a5'], A6: ['ab-a6'], A7: ['ab-a7'],
   B1: ['ab-b1', 'ab-b1n'], B2: ['ab-b2'], B3: ['ab-b3', 'ab-b3n'], B5: ['ab-b5', 'ab-zr'], B6: ['ab-b6'], B7: ['ab-b7', 'ab-bw'], B8: ['ab-b8'] };
 // #n = eigene WhatsApp-Nummer, damit „In WhatsApp senden“ direkt an Justus geht (Kundendaten stehen nie im Link)
 var PB = 'https://performbyjb.github.io/programm-builder/', WAN = '#n=491605951455';
@@ -525,6 +525,11 @@ var BJ = [
 ].join('\n');
 // Vorlagen der Abläufe. Werden einmalig ergänzt (state.seeded), eigene Änderungen und Löschungen bleiben.
 var FLOW_TPL = [
+  { id: 'ab-a1u', title: 'Plan A1 · Zuerst: Alter fragen', text: 'Hey [Name], danke für deine Nachricht! Bevor ich dir alle Infos schicke: Bist du mindestens 18? Ein Ja oder Nein reicht.' },
+  { id: 'ab-a1e', title: 'Plan A1 · Unter 18: Elternteil', text: [
+    'Hey [Name], danke für deine Antwort! Weil du noch keine 18 bist, muss mir zuerst ein Elternteil zustimmen.', '',
+    'Kann sich bitte ein Elternteil kurz selbst bei mir melden? Am einfachsten per WhatsApp (0160 5951455) oder per Mail an perform.by.jb@gmail.com. Dann kläre ich alles Weitere direkt mit ihm.', '',
+    'Füll den Fragebogen bitte erst danach aus. Danke dir!'].join('\n') },
   { id: 'ab-a1', title: 'Plan A1 · Antwort PLAN', text: [
     'Hey [Name], danke für deine Nachricht! 💪', '',
     'Kurz zum 6-Wochen-Plan:',
@@ -536,9 +541,11 @@ var FLOW_TPL = [
     '1. Kurzen Fragebogen ausfüllen (ca. 3 Min.): ' + FQ,
     '2. Ich schicke dir die Rechnung (Überweisung, Vorkasse).',
     '3. Nach Zahlungseingang bekommst du deinen Plan innerhalb von 2 Werktagen.', '',
+    'Unter 18 und noch keine Zustimmung von einem Elternteil? Dann füll den Fragebogen bitte noch nicht aus und schreib mir kurz. Ein Elternteil muss mir zuerst direkt zustimmen.', '',
     'Den Flyer mit allen Infos schicke ich dir mit. Kurze Frage noch: Woher kennst du mich?'].join('\n') },
   { id: 'ab-a1n', title: 'Plan A1 · Fragebogen nachfassen', text: [
     'Hey [Name], kurze Erinnerung an den Fragebogen für deinen 6-Wochen-Plan:', FQ, '',
+    'Unter 18 und noch keine Zustimmung von einem Elternteil? Dann füll den Fragebogen bitte noch nicht aus und schreib mir kurz. Ein Elternteil muss mir zuerst direkt zustimmen.', '',
     'Dauert ca. 3 Minuten. Wenn es gerade nicht passt, ist das völlig okay, sag einfach kurz Bescheid.'].join('\n') },
   { id: 'ab-a2k', title: 'Plan A2 · Beschwerden angegeben (Klärung)', text: [
     'Hey [Name], danke für den Fragebogen!', '',
@@ -850,7 +857,8 @@ function viewCoaching() {
   var seg = h('div', { class: 'seg' }, [['plan', 'Plan 59 €'], ['one', '1:1-Coaching']].map(function (x) {
     return h('button', { class: cMode === x[0] ? 'on' : '', type: 'button', text: x[1], onclick: function () { cMode = x[0]; render(); } });
   }));
-  return [h('h1', { text: 'Coaching' }), seg].concat(viewFlow(cMode === 'one' ? 'B' : 'A'));
+  return [h('h1', { text: 'Coaching' }), seg].concat(viewFlow(cMode === 'one' ? 'B' : 'A'),
+    [h('h2', { text: 'Selbsttest' }), h('button', { class: 'btn', type: 'button', style: 'width:100%', text: 'Report verschickt: Löschfrist', onclick: videoSheet })]);
 }
 var DROP_TPL = { mark: 'rm-winter-2026-11', ids: ['vl-2', 'vl-5', 'vl-7', 'vl-8'] };
 // Alter Standardtext von B6 (Broad Jump + My Jump). Nur unveränderte Vorlagen werden ersetzt.
@@ -859,10 +867,30 @@ var OLD_B6 = [
     BJ, '',
     'Sprunghöhe (CMJ) mit My Jump: Hände an der Hüfte, kurz ausholen, so hoch wie möglich springen. 3 Versuche nach der Anleitung in der App, 30 s Pause.', '',
     'Schick mir beide Werte. Beim nächsten Test bitte gleiche Bedingungen: gleiches Aufwärmen, gleicher Boden, gleiche Schuhe.'].join('\n');
+// Alter Standardtext von A1 (ohne Hinweis für unter 18-Jährige)
+var OLD_A1 = [
+    'Hey [Name], danke für deine Nachricht! 💪', '',
+    'Kurz zum 6-Wochen-Plan:',
+    '• individuell für dich erstellt, als PDF',
+    '• 59 € einmalig, ohne laufende Betreuung',
+    '• Verständnisfragen per Nachricht, Antwort innerhalb von 2 Werktagen',
+    '• Check-in in Woche 3 und 6', '',
+    'So geht\'s:',
+    '1. Kurzen Fragebogen ausfüllen (ca. 3 Min.): ' + FQ,
+    '2. Ich schicke dir die Rechnung (Überweisung, Vorkasse).',
+    '3. Nach Zahlungseingang bekommst du deinen Plan innerhalb von 2 Werktagen.', '',
+    'Den Flyer mit allen Infos schicke ich dir mit. Kurze Frage noch: Woher kennst du mich?'].join('\n');
+// Alter Standardtext von A1n (ohne Hinweis für unter 18-Jährige)
+var OLD_A1N = [
+    'Hey [Name], kurze Erinnerung an den Fragebogen für deinen 6-Wochen-Plan:', FQ, '',
+    'Dauert ca. 3 Minuten. Wenn es gerade nicht passt, ist das völlig okay, sag einfach kurz Bescheid.'].join('\n');
 var RT8_MARK = 'retest-8-wochen';
 function seedTpl(st) {
-  var ch = false, b6 = FLOW_TPL.filter(function (x) { return x.id === 'ab-b6'; })[0];
-  st.templates.forEach(function (t) { if (t.id === 'ab-b6' && t.text === OLD_B6) { t.title = b6.title; t.text = b6.text; ch = true; } });
+  var ch = false;
+  [['ab-b6', OLD_B6, '1:1 B6 · Eingangstest / Re-Test per Fernmessung'], ['ab-a1', OLD_A1], ['ab-a1n', OLD_A1N]].forEach(function (o) {
+    var neu = FLOW_TPL.filter(function (x) { return x.id === o[0]; })[0];
+    st.templates.forEach(function (t) { if (t.id === o[0] && t.text === o[1]) { if (t.title === o[2]) t.title = neu.title; t.text = neu.text; ch = true; } });
+  });
   if (st.seeded.indexOf(DROP_TPL.mark) < 0) { st.seeded.push(DROP_TPL.mark); ch = true; st.templates = st.templates.filter(function (t) { return DROP_TPL.ids.indexOf(t.id) < 0; }); }
   FLOW_TPL.forEach(function (x) {
     if (st.seeded.indexOf(x.id) >= 0) return;
@@ -929,11 +957,24 @@ function taskCard(t, quiet) {
 }
 // Automatisch erzeugte To-dos (aus den Abläufen): Text kopieren + Kalender-Erinnerung
 function flowActions(t) {
-  if (!t.plan || t.done) return null;
+  if ((!t.plan && t.fk !== 'VL') || t.done) return null;
   var e = entryById(t.plan), tp = TASK_TPL[t.fk] ? tplById(TASK_TPL[t.fk]) : null, b = [];
   if (tp) b.push(h('button', { class: 'btn blue flex', type: 'button', text: 'Text kopieren', onclick: function () { copyText(fillTpl(tp.text, e)); } }));
   if (t.due) b.push(h('button', { class: 'btn flex', type: 'button', text: t.cal ? 'Kalender ✓' : 'In Kalender', onclick: function () { addToCal(t); } }));
   return b.length ? h('div', { class: 'actions', style: 'margin-top:10px' }, b) : null;
+}
+// Selbsttest: Videos spätestens 4 Wochen nach dem Report löschen (Zusage im Selbsttest). Erinnerung nach 3 Wochen.
+function videoSheet() {
+  openSheet({ title: 'Selbsttest-Report verschickt', values: { name: '', date: today() }, saveLabel: 'Löschen planen', fields: [
+    { key: 'name', label: 'Vorname oder Kürzel', type: 'text', req: true, cap: 'words', hint: 'Keine Testwerte oder Gesundheitsdaten.' },
+    { key: 'date', label: 'Report verschickt am', type: 'date', req: true, chips: [{ l: 'Heute', n: 0 }, { l: 'Gestern', n: -1 }] }
+  ], onSave: function (v) {
+    var d = isoOk(v.date) ? v.date : today();
+    if (d > today()) { toast('Das Report-Datum liegt in der Zukunft. Nichts gespeichert.'); return; }
+    state.tasks.push(normTask({ id: uid(), title: 'Selbsttest-Videos löschen · ' + str(v.name, 60), due: wkShift(addDays(d, 21)), done: false, group: 'Löschfristen', fk: 'VL',
+      note: 'Spätestens am ' + fmt(addDays(d, 28)) + ' überall löschen: WhatsApp-Chat, Fotos, Dateien/iCloud, My Jump, PC und Cloud-Links. Danach auch „Zuletzt gelöscht“ leeren. Report und Werte sind davon nicht betroffen.' }));
+    ensureCats(state); changed(); toast('Erinnerung steht unter To-do');
+  } });
 }
 function icsEsc(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
 // Termin 9:00–9:15 Uhr (Ortszeit) mit Erinnerung. Nur der To-do-Titel geht in den Kalender, nie die Notiz.
@@ -1159,6 +1200,8 @@ function applyImport(text, replace) {
   }
   ['tasks', 'pipeline', 'posts', 'templates', 'cats', 'notes', 'planKunden'].forEach(function (k) { if (has(k)) state[k] = replace ? inc[k] : merge(state[k], inc[k]); });
   if (replace && has('templates') && !Array.isArray(data.seeded)) state.seeded = []; // Ablauf-Vorlagen wieder ergänzen
+  // Beim Ersetzen gilt der Vorlagenstand des Backups: neuere Ablauf-Vorlagen werden wieder ergänzt, Migrationsmarker bleiben
+  else if (replace && has('templates')) state.seeded = state.seeded.filter(function (x) { return !FLOW_TPL.some(function (f) { return f.id === x; }); });
   ensureCats(state);
   if (Array.isArray(data.seeded)) inc.seeded.forEach(function (x) { if (state.seeded.indexOf(x) < 0) state.seeded.push(x); });
   state.planKunden.forEach(function (e) { if (e.step === 8) dropOpen(e); else { repairAuto(e); ensureRec(e); } });
