@@ -271,8 +271,8 @@ function sanitizePlan(o) {
   if (!idOk(o.id)) throw err('Plan-ID fehlt oder ist ungültig.');
   var week = int(o.week, 1, 52); if (week == null) throw err('Woche fehlt oder ist ungültig.');
   var cols = arr(o.cols, LIM.cols, 'Spalten').map(function (c) {
-    if (!Array.isArray(c)) return null;
-    var k = str(c[0], 30), l = str(c[1], 30);
+    /* Plan vom Coach: [key, label]; aus dem Speicher: {k, l} (sonst gingen Sätze/Wdh/RPE nach dem Schließen verloren) */
+    var k = Array.isArray(c) ? str(c[0], 30) : isObj(c) ? str(c.k, 30) : '', l = Array.isArray(c) ? str(c[1], 30) : isObj(c) ? str(c.l, 30) : '';
     return /^[A-Za-z0-9_-]+$/.test(k) && l ? { k: k, l: l } : null;
   }).filter(Boolean);
   var seen = {};
@@ -310,12 +310,14 @@ function sanitizeRec(o) {
   });
   var a = isObj(o.ans) ? o.ans : {};
   var ans = { umfang: UMFANG.indexOf(a.umfang) >= 0 ? a.umfang : '', belastung: int(a.belastung, 1, 10), schlaf: int(a.schlaf, 1, 5), beschwerden: typeof a.beschwerden === 'boolean' ? a.beschwerden : null, anmerkung: typeof a.anmerkung === 'string' ? a.anmerkung.slice(0, 500) : '' };
+  var notes = {};
+  if (isObj(o.notes)) Object.keys(o.notes).slice(0, 50).forEach(function (sid) { if (idOk(sid) && typeof o.notes[sid] === 'string' && o.notes[sid].trim()) notes[sid] = o.notes[sid].slice(0, 500); });
   var consent = o.consent === true;
   if (!consent) ans.beschwerden = null;
-  return { v: 1, uid: typeof o.uid === 'string' && /^[0-9a-f]{16}$/.test(o.uid) ? o.uid : rid(), plan: plan, log: log, ans: ans, consent: consent, consentAt: consent ? str(o.consentAt, 30) : '', name: typeof o.name === 'string' ? o.name.slice(0, 60) : '', exportedAt: str(o.exportedAt, 30) };
+  return { v: 1, uid: typeof o.uid === 'string' && /^[0-9a-f]{16}$/.test(o.uid) ? o.uid : rid(), plan: plan, log: log, notes: notes, ans: ans, consent: consent, consentAt: consent ? str(o.consentAt, 30) : '', name: typeof o.name === 'string' ? o.name.slice(0, 60) : '', exportedAt: str(o.exportedAt, 30) };
 }
 function rid() { var a = new Uint8Array(8); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (b) { return pad(b.toString(16)); }).join(''); }
-function newRec(plan) { return { v: 1, uid: rid(), plan: plan, log: {}, ans: emptyAns(), consent: false, consentAt: '', name: '', exportedAt: '' }; }
+function newRec(plan) { return { v: 1, uid: rid(), plan: plan, log: {}, notes: {}, ans: emptyAns(), consent: false, consentAt: '', name: '', exportedAt: '' }; }
 function loadRec(id) {
   var raw = lsGet(PFX + id, null); if (!raw) return null;
   try { return sanitizeRec(JSON.parse(raw)); }
@@ -461,6 +463,10 @@ function viewSession() {
     out.push(h('h2', null, h('span', { class: 'dot', style: 'background:' + b.color }), b.name || 'Block'));
     b.ex.forEach(function (x) { out.push(exCard(s, x, upd)); });
   });
+  if (!rec.notes) rec.notes = {};
+  var cm = h('textarea', { maxlength: 500, placeholder: 'z. B. Übung getauscht, Last zu leicht, wenig Zeit. Bitte keine Gesundheitsangaben.', 'aria-label': 'Kommentar zur Einheit', value: rec.notes[s.id] || '' });
+  cm.addEventListener('input', function () { var v = cm.value.slice(0, 500); if (v.trim()) rec.notes[s.id] = v; else delete rec.notes[s.id]; save(); });
+  out.push(h('h2', { text: 'Dein Kommentar' }), h('div', { class: 'card' }, cm, h('div', { class: 'meta', style: 'margin-top:6px', text: 'Geht mit dem Wochenexport an deinen Coach.' })));
   out.push(h('button', { class: 'btn blue full', type: 'button', style: 'margin-top:16px', text: 'Fertig – zurück zur Woche', onclick: function () { go('home'); } }));
   return out;
 }
@@ -573,7 +579,7 @@ function buildExport() {
   return {
     app: 'perform-player', v: 1, id: rec.uid, planId: p.id, titel: p.title, kuerzel: p.ref, woche: p.week, name: str(rec.name, 60),
     sessions: p.sessions.map(function (s) {
-      return { id: s.id, name: s.name, ex: allEx(s).map(function (x) {
+      return { id: s.id, name: s.name, kommentar: str((rec.notes || {})[s.id], 500), ex: allEx(s).map(function (x) {
         var z = (setsOf(s.id, x) || []).filter(filled);
         if (!z.length) return null;
         var vg = {}; p.cols.forEach(function (c, i) { if (x.m[i]) vg[c.l] = x.m[i]; });
@@ -647,6 +653,8 @@ function printWeek() {
       page.appendChild(h('table', { class: 'pt' }, h('colgroup', null, h('col', { style: 'width:30%' }), h('col', { style: 'width:30%' }), h('col', { style: 'width:40%' })),
         h('thead', null, h('tr', null, h('th', { text: 'Übung' }), h('th', { text: 'Vorgabe' }), h('th', { text: 'Ist (Wdh × Last @RPE)' }))), tb));
     });
+    var kc = ((rec.notes || {})[s.id] || '').trim();
+    if (kc) page.appendChild(h('div', { class: 'pn', text: 'Kommentar: ' + kc }));
     root.appendChild(page);
   });
   function row(k, v) { return h('div', null, h('b', { text: k }), v == null || v === '' ? '–' : String(v)); }
