@@ -512,7 +512,7 @@ var STEP_TPL = { A1: ['ab-a1', 'ab-a1n'], A2: ['ab-a2k'], A3: ['ab-a3', 'ab-zr']
   B1: ['ab-b1', 'ab-b1n'], B2: ['ab-b2'], B3: ['ab-b3', 'ab-b3n'], B5: ['ab-b5', 'ab-zr'], B6: ['ab-b6'], B7: ['ab-b7', 'ab-bw'], B8: ['ab-b8'] };
 // #n = eigene WhatsApp-Nummer, damit „In WhatsApp senden“ direkt an Justus geht (Kundendaten stehen nie im Link)
 var PB = 'https://performbyjb.github.io/programm-builder/', WAN = '#n=491605951455';
-var FQ = PB + 'fragebogen/' + WAN, FQC = PB + 'fragebogen-coaching/' + WAN, WRM = PB + 'wochenrueckmeldung/' + WAN;
+var FQ = PB + 'fragebogen/' + WAN, FQC = PB + 'fragebogen-coaching/' + WAN, WRM = PB + 'wochenrueckmeldung/' + WAN, ST = PB + 'selbsttest/';
 var BJ = [
   'Broad Jump (Standweitsprung), so misst du:',
   '• ebener, griffiger Boden, Startlinie markieren, Maßband ab der Linie gerade nach vorn',
@@ -597,11 +597,11 @@ var FLOW_TPL = [
   { id: 'ab-b5', title: '1:1 B5 · Rechnung Monat', text: [
     'Hey [Name], anbei die Rechnung für deinen nächsten Coaching-Monat ([Datum] bis [Datum]) über 150 € als PDF (Kleinunternehmer, keine MwSt.).', '',
     'Zahlbar zu Beginn des Coaching-Monats per Überweisung, die Daten stehen auf der Rechnung. Danke dir!'].join('\n') },
-  { id: 'ab-b6', title: '1:1 B6 · Eingangstest / Re-Test per Fernmessung', text: [
-    'Hey [Name], bevor es weitergeht, machen wir den Test. Du brauchst ein Maßband und die App My Jump.', '',
-    BJ, '',
-    'Sprunghöhe (CMJ) mit My Jump: Hände an der Hüfte, kurz ausholen, so hoch wie möglich springen. 3 Versuche nach der Anleitung in der App, 30 s Pause.', '',
-    'Schick mir beide Werte. Beim nächsten Test bitte gleiche Bedingungen: gleiches Aufwärmen, gleicher Boden, gleiche Schuhe.'].join('\n') },
+  { id: 'ab-b6', title: '1:1 B6 · Selbsttest / Re-Test (nicht in der Reha)', text: [
+    'Hey [Name], jetzt steht dein Test an. Er ist in deinem Coaching enthalten und dauert ca. 30 Minuten.', '',
+    'Hier findest du die Anleitung und trägst deine Werte ein: ' + ST, '',
+    'Schick mir danach die Werte und die Sprungvideos per WhatsApp. Die Videos bitte als Dokument senden, sonst wird die Zeitlupe unbrauchbar. Ich werte alles aus und schicke dir deinen Report.', '',
+    'Nur testen, wenn du beschwerdefrei bist. Schmerz = sofort Stopp. Beim nächsten Test bitte gleiche Bedingungen: gleiches Aufwärmen, gleicher Boden, gleiche Schuhe, gleiche Box.'].join('\n') },
   { id: 'ab-b7', title: '1:1 B7 · Willkommen + Plan Woche 1', text: [
     'Hey [Name], es geht los! 💪 Hier ist dein Plan für Woche 1.', '',
     'So läuft es ab jetzt:',
@@ -650,7 +650,7 @@ function createAuto(e, base) {
     mkTask(e, s, s.same ? base : s.wd ? addWD(base, s.wd) : wkShift(addDays(base, s.d)));
   });
 }
-// 1:1 aktiv: immer genau ein offenes To-do je Rhythmus (wöchentlich Rückmeldung, monatlich Rechnung am 1., alle 6 Wochen Re-Test)
+// 1:1 aktiv: immer genau ein offenes To-do je Rhythmus (wöchentlich Rückmeldung, monatlich Rechnung am 1., alle 8 Wochen Re-Test)
 function ensureRec(e, prevId) {
   if (e.weg !== 'B' || e.step !== 7 || e.klaer) return;
   var start = e.dates.B7 || today();
@@ -660,7 +660,7 @@ function ensureRec(e, prevId) {
     var last = mine.map(function (t) { return t.due; }).filter(Boolean).sort().pop() || '', due, title = REC[k];
     if (k === 'Bm') { var b = parse(last || start), day = parse(start).getDate(), y = b.getFullYear(), m = b.getMonth() + 1; due = iso(new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()))); title += ' Coaching-Monat ' + (mine.length + 2); }
     else if (k === 'Bw') { due = addDays(last || start, last ? 1 : 5); while (parse(due).getDay() !== 2) due = addDays(due, 1); while (due < today()) due = addDays(due, 7); }
-    else { due = addDays(last || start, 42); while (due < today()) due = addDays(due, 7); due = wkShift(due); }
+    else { due = addDays(last || start, 56); while (due < today()) due = addDays(due, 7); due = wkShift(due); }
     mkTask(e, { fk: k, t: title }, due, prevId);
   });
 }
@@ -853,8 +853,16 @@ function viewCoaching() {
   return [h('h1', { text: 'Coaching' }), seg].concat(viewFlow(cMode === 'one' ? 'B' : 'A'));
 }
 var DROP_TPL = { mark: 'rm-winter-2026-11', ids: ['vl-2', 'vl-5', 'vl-7', 'vl-8'] };
+// Alter Standardtext von B6 (Broad Jump + My Jump). Nur unveränderte Vorlagen werden ersetzt.
+var OLD_B6 = [
+    'Hey [Name], bevor es weitergeht, machen wir den Test. Du brauchst ein Maßband und die App My Jump.', '',
+    BJ, '',
+    'Sprunghöhe (CMJ) mit My Jump: Hände an der Hüfte, kurz ausholen, so hoch wie möglich springen. 3 Versuche nach der Anleitung in der App, 30 s Pause.', '',
+    'Schick mir beide Werte. Beim nächsten Test bitte gleiche Bedingungen: gleiches Aufwärmen, gleicher Boden, gleiche Schuhe.'].join('\n');
+var RT8_MARK = 'retest-8-wochen';
 function seedTpl(st) {
-  var ch = false;
+  var ch = false, b6 = FLOW_TPL.filter(function (x) { return x.id === 'ab-b6'; })[0];
+  st.templates.forEach(function (t) { if (t.id === 'ab-b6' && t.text === OLD_B6) { t.title = b6.title; t.text = b6.text; ch = true; } });
   if (st.seeded.indexOf(DROP_TPL.mark) < 0) { st.seeded.push(DROP_TPL.mark); ch = true; st.templates = st.templates.filter(function (t) { return DROP_TPL.ids.indexOf(t.id) < 0; }); }
   FLOW_TPL.forEach(function (x) {
     if (st.seeded.indexOf(x.id) >= 0) return;
@@ -865,6 +873,14 @@ function seedTpl(st) {
 }
 function initFlows() {
   var before = snapshot(), ch = seedTpl(state);
+  // Einmalig: ersten offenen Re-Test von 6 auf 8 Wochen legen, nur bei unverändertem Datum
+  if (state.seeded.indexOf(RT8_MARK) < 0) {
+    state.seeded.push(RT8_MARK); ch = true;
+    state.planKunden.forEach(function (e) {
+      var rt = state.tasks.filter(function (t) { return t.plan === e.id && t.fk === 'Br'; });
+      if (e.dates.B7 && rt.length === 1 && !rt[0].done && rt[0].due === wkShift(addDays(e.dates.B7, 42))) rt[0].due = wkShift(addDays(e.dates.B7, 56));
+    });
+  }
   state.planKunden.forEach(function (e) {
     // bereits abgehakte Check-ins (auch aus der Zeit vor den Abläufen) nachziehen
     [[5, 3], [6, 6]].forEach(function (x) {
