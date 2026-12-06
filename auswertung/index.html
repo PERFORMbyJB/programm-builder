@@ -158,6 +158,8 @@ function mean(a) { a = a.filter(function (x) { return x != null; }); return a.le
 function f1(n) { return n == null ? '–' : n.toFixed(1).replace('.', ','); }
 function umfangNum(u) { return u === '5+' ? 5 : u === '' ? null : parseInt(u, 10); }
 
+var UNIT_LBL = { reps: 'Wdh', sek: 'Sek', min: 'Min', m: 'Meter' };
+function hasUnit(v) { return typeof v === 'string' && Object.prototype.hasOwnProperty.call(UNIT_LBL, v); }
 /* ───────── Import: perform-player v1 streng prüfen ───────── */
 function cleanVg(v) {
   var out = {};
@@ -178,7 +180,7 @@ function sanitizeExport(o) {
     return { id: str(se.id, 60), name: str(se.name, 80), kommentar: str(se.kommentar, 500), ex: se.ex.filter(isObj).map(function (x) {
       if (++exCount > LIM.ex) throw err('zu viele Übungen');
       if (!Array.isArray(x.sets) || x.sets.length > LIM.sets) throw err('Satzliste ungültig');
-      return { id: str(x.id, 60), name: str(x.name, 100), vorgabe: cleanVg(x.vorgabe), sets: x.sets.filter(isObj).map(function (z) {
+      return { id: str(x.id, 60), name: str(x.name, 100), vorgabe: cleanVg(x.vorgabe), einheit: hasUnit(x.einheit) ? x.einheit : '', sets: x.sets.filter(isObj).map(function (z) {
         return { wdh: numIn(z.wdh, 0, 9999), last: numIn(z.last, -999, 9999), rpe: numIn(z.rpe, 0, 10) };
       }) };
     }).filter(function (x) { return x.name; }) };
@@ -250,7 +252,16 @@ function allSets(e) { var out = []; e.sessions.forEach(function (se) { se.ex.for
 function avgRpe(e) { return mean(allSets(e).map(function (z) { return z.rpe; })); }
 function setCount(e) { return allSets(e).length; }
 function vgGet(x, re) { var k = Object.keys(x.vorgabe || {}).filter(function (q) { return re.test(q); })[0]; return k ? x.vorgabe[k] : ''; }
-function isTime(x) { return /\d\s*(min|sek|s)\b/i.test(vgGet(x, /zeit/i)); }
+// Einheit: aus dem Export (einheit); ältere Dateien: aus dem Text der Vorgabe geraten
+function unitOf(x) {
+  if (hasUnit(x.einheit)) return x.einheit;
+  var t = vgGet(x, /wdh|zeit/i);
+  if (/\d\s*min\w*\b/i.test(t)) return 'min';
+  if (/\d\s*(s|sek\w*|sec\w*)\b/i.test(t)) return 'sek';
+  if (/\d\s*(m|meter)\b/i.test(t)) return 'm';
+  return 'reps';
+}
+function isTime(x) { return unitOf(x) !== 'reps'; }
 function plannedSets(x) { var n = parseInt(vgGet(x, /^(sets?|sätze)$/i), 10); return n > 0 ? n : null; }
 function vgText(x) {
   var n = vgGet(x, /^(sets?|sätze)$/i), r = vgGet(x, /wdh|zeit/i), p = vgGet(x, /^rpe$/i), pa = vgGet(x, /pause/i);
@@ -259,9 +270,10 @@ function vgText(x) {
 }
 function num(v) { return String(v).replace('.', ','); }
 // Eine Satzangabe: ohne Last keine „0 kg“; bei Zeit-Übungen steht die Zahl so, wie der Spieler sie getippt hat
-function fmtSet(z, time) {
-  var t = z.wdh != null ? num(z.wdh) : '–';
-  if (z.last != null && z.last > 0) t += ' × ' + num(z.last) + (time ? '' : ' kg');
+function fmtSet(z, un) {
+  var time = un && un !== 'reps';
+  var t = z.wdh != null ? num(z.wdh) + (time ? ' ' + UNIT_LBL[un] : '') : '–';
+  if (!time && z.last != null && z.last > 0) t += ' × ' + num(z.last) + ' kg';
   if (z.rpe != null) t += ' @' + num(z.rpe);
   return t;
 }
@@ -336,12 +348,12 @@ function viewWeek(list) {
       var maxS = 1; se.ex.forEach(function (x) { maxS = Math.max(maxS, x.sets.length); });
       var head = ['Übung', 'Vorgabe']; for (var q = 1; q <= maxS; q++) head.push('Satz ' + q);
       var tb = h('tbody', null, se.ex.map(function (x) {
-        var tm = isTime(x), pl = plannedSets(x), vg = vgText(x);
-        var cells = [h('td', null, x.name, tm ? h('span', { class: 'tag', text: 'Zeit' }) : null),
+        var un = unitOf(x), tm = un !== 'reps', pl = plannedSets(x), vg = vgText(x);
+        var cells = [h('td', null, x.name, tm ? h('span', { class: 'tag', text: UNIT_LBL[un] }) : null),
           h('td', { class: 'vg' }, vg || '–', pl && x.sets.length < pl ? h('div', { class: 'warn', text: x.sets.length + ' von ' + pl + ' Sätzen' }) : null)];
         for (var k = 0; k < maxS; k++) {
           var z = x.sets[k];
-          cells.push(z ? h('td', { class: 'sc' + (z.rpe != null && z.rpe >= 9 ? ' hi' : ''), text: fmtSet(z, tm) }) : h('td', { class: 'sc no', text: '' }));
+          cells.push(z ? h('td', { class: 'sc' + (z.rpe != null && z.rpe >= 9 ? ' hi' : ''), text: fmtSet(z, un) }) : h('td', { class: 'sc no', text: '' }));
         }
         return h('tr', null, cells);
       }));
@@ -349,7 +361,7 @@ function viewWeek(list) {
     }
     out.push(card);
   });
-  out.push(h('div', { class: 'foot', style: 'margin-top:10px', text: 'Satz = Wdh × Last @RPE · orange = RPE 9 oder höher · „Zeit“-Übungen: Zahlen genau so, wie der Spieler sie eingetragen hat' }));
+  out.push(h('div', { class: 'foot', style: 'margin-top:10px', text: 'Satz = Wdh × Last @RPE · orange = RPE 9 oder höher · Übungen mit Sek / Min / Meter zeigen die Einheit statt Last' }));
   return out;
 }
 
@@ -357,13 +369,13 @@ function viewWeek(list) {
 function exAgg(list) {
   var m = {};
   list.slice().sort(function (a, b) { return a.exportiert < b.exportiert ? -1 : 1; }).forEach(function (e) { e.sessions.forEach(function (se) { se.ex.forEach(function (x) {
-    var k = x.name.toLowerCase(), v = m[k] || (m[k] = { key: k, name: x.name, sets: 0, reps: 0, kg: 0, rpe: [], rpeMax: null, max: null, load: false, time: false, weeks: {}, occ: [] });
-    var tm = isTime(x); if (tm) v.time = true; v.weeks[e.planId] = 1;
-    v.occ.push({ p: who(e), w: e.woche, s: se.name, z: x.sets, tm: tm });
+    var k = x.name.toLowerCase(), v = m[k] || (m[k] = { key: k, name: x.name, sets: 0, reps: 0, kg: 0, rpe: [], rpeMax: null, max: null, load: false, time: '', weeks: {}, occ: [] });
+    var un = unitOf(x), tm = un !== 'reps'; if (tm) v.time = un; v.weeks[e.planId] = 1;
+    v.occ.push({ p: who(e), w: e.woche, s: se.name, z: x.sets, un: un });
     x.sets.forEach(function (z) {
       v.sets++; if (z.wdh != null) v.reps += z.wdh;
       if (z.rpe != null) { v.rpe.push(z.rpe); if (v.rpeMax == null || z.rpe > v.rpeMax) v.rpeMax = z.rpe; }
-      if (z.last != null && z.last > 0) { v.load = true; if (v.max == null || z.last > v.max) v.max = z.last; if (!tm && z.wdh != null) v.kg += z.wdh * z.last; }
+      if (!tm && z.last != null && z.last > 0) { v.load = true; if (v.max == null || z.last > v.max) v.max = z.last; if (z.wdh != null) v.kg += z.wdh * z.last; }
     });
   }); }); });
   return Object.keys(m).map(function (k) { var v = m[k]; v.rpeAvg = mean(v.rpe); v.repsAvg = v.sets ? v.reps / v.sets : null; v.nw = Object.keys(v.weeks).length; return v; });
@@ -394,12 +406,12 @@ function viewEx(list) {
     r.forEach(function (v) {
       var open = !!exF.open[v.key];
       tbody.appendChild(h('tr', { class: 'xr', tabindex: '0', 'aria-expanded': open ? 'true' : 'false', onclick: function () { exF.open[v.key] = !open; paint(); }, onkeydown: function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); exF.open[v.key] = !open; paint(); } } },
-        h('td', null, (open ? '▾ ' : '▸ ') + v.name, v.time ? h('span', { class: 'tag', text: 'Zeit' }) : null),
-        h('td', { class: 'n', text: String(v.nw) }), h('td', { class: 'n', text: String(v.sets) }), h('td', { class: 'n', text: v.repsAvg == null ? '–' : f1(v.repsAvg) }),
-        h('td', { class: 'n', text: v.kg > 0 ? Math.round(v.kg).toLocaleString('de-DE') + ' kg' : '–' }), h('td', { class: 'n', text: v.max == null ? '–' : num(v.max) + (v.time ? '' : ' kg') }),
+        h('td', null, (open ? '▾ ' : '▸ ') + v.name, v.time ? h('span', { class: 'tag', text: UNIT_LBL[v.time] }) : null),
+        h('td', { class: 'n', text: String(v.nw) }), h('td', { class: 'n', text: String(v.sets) }), h('td', { class: 'n', text: v.repsAvg == null ? '–' : f1(v.repsAvg) + (v.time ? ' ' + UNIT_LBL[v.time] : '') }),
+        h('td', { class: 'n', text: v.kg > 0 ? Math.round(v.kg).toLocaleString('de-DE') + ' kg' : '–' }), h('td', { class: 'n', text: v.max == null || v.time ? '–' : num(v.max) + ' kg' }),
         h('td', { class: 'n', text: f1(v.rpeAvg) }), h('td', { class: 'n' + (v.rpeMax != null && v.rpeMax >= 9 ? ' yes' : ''), text: v.rpeMax == null ? '–' : num(v.rpeMax) })));
       if (open) tbody.appendChild(h('tr', { class: 'xd' }, h('td', { colspan: '8' }, v.occ.map(function (o) {
-        return h('div', { class: 'oc' }, h('b', { text: (multi ? o.p + ' · ' : '') + 'W' + o.w + ' · ' + (o.s || 'Einheit') + ': ' }), o.z.map(function (z) { return fmtSet(z, o.tm); }).join('  |  '));
+        return h('div', { class: 'oc' }, h('b', { text: (multi ? o.p + ' · ' : '') + 'W' + o.w + ' · ' + (o.s || 'Einheit') + ': ' }), o.z.map(function (z) { return fmtSet(z, o.un); }).join('  |  '));
       }))));
     });
     if (!r.length) tbody.appendChild(h('tr', null, h('td', { colspan: '8', class: 'empty', text: 'Keine Übung passt zu den Filtern.' })));
@@ -421,7 +433,7 @@ function viewEx(list) {
   wrap.appendChild(h('div', { class: 'flt' }, q, ld, rp, reset));
   wrap.appendChild(cnt);
   wrap.appendChild(h('div', { class: 'tw' }, h('table', null, h('thead', null, h('tr', null, ths)), tbody)));
-  wrap.appendChild(h('div', { class: 'foot', style: 'margin-top:10px', text: 'Volumen = Wdh × Last, nur bei Übungen mit Last (Zeit-Übungen und Körpergewicht ohne Wert). Klick auf eine Spaltenüberschrift sortiert.' }));
+  wrap.appendChild(h('div', { class: 'foot', style: 'margin-top:10px', text: 'Volumen = Wdh × Last, nur bei Übungen mit Last (Sek / Min / Meter und Körpergewicht ohne Wert). Klick auf eine Spaltenüberschrift sortiert.' }));
   return wrap;
 }
 

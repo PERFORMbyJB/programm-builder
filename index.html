@@ -208,6 +208,8 @@ header {
 .ex-input::placeholder { color:var(--text2); }
 .ex-input:focus { background:var(--bg4); border-radius:4px; padding:0 4px; }
 .ex-name-input { font-size:13px !important; font-weight:700 !important; min-width:120px; }
+.ex-unit-select { display:block; width:100%; margin-top:2px; font-size:11px; color:var(--text2); background:transparent; border:0; padding:0; cursor:pointer; }
+.ex-unit-select:focus { background:var(--bg4); border-radius:4px; }
 .ex-video-input {
   font-size:10.5px !important; font-weight:500 !important; color:var(--accent3) !important;
   margin-top:2px; display:block;
@@ -623,6 +625,8 @@ function defaultColumns() {
   ];
 }
 
+// Einheit der Hauptangabe je Übung (''=automatisch aus dem Text der Spalte „Wdh / Zeit“). Geht in den Spieler-Plan als `unit`.
+const EX_UNITS = [['', 'Einheit: auto'], ['reps', 'Wiederholungen'], ['sek', 'Sekunden'], ['min', 'Minuten'], ['m', 'Meter']];
 function genId() { return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
 
 // Exercise metrics are now stored generically in ex.metrics = { columnKey: value }
@@ -631,7 +635,7 @@ function emptyExercise(columns) {
   const cols = columns || defaultColumns();
   const metrics = {};
   cols.forEach(c => { metrics[c.key] = ''; });
-  return { id:genId(), name:'', metrics, notes:'', videoUrl:'' };
+  return { id:genId(), name:'', metrics, notes:'', videoUrl:'', unit:'' };
 }
 function emptyBlock(preset, columns) {
   const p = preset || { name:'Block', color:BLOCK_COLORS[0], collapsed:false };
@@ -727,6 +731,7 @@ function sanitizeProgram(p) {
       bl.exercises.forEach(ex => {
         ex.id = fixId(ex.id);
         ex.name = str(ex.name); ex.notes = str(ex.notes); ex.videoUrl = str(ex.videoUrl);
+        ex.unit = EX_UNITS.some(u => u[0] === ex.unit) ? ex.unit : '';
         const metrics = {};
         Object.keys(ex.metrics && typeof ex.metrics === 'object' ? ex.metrics : {}).forEach(k => {
           const target = keyMap[k] || (SAFE_KEY.test(k) ? k : null);
@@ -974,6 +979,7 @@ function renderExRow(blId, ex, columns) {
     <td>
       <input class="ex-input ex-name-input" type="text" value="${esc(ex.name)}" placeholder="Übungsname…" onchange="exProp('${blId}','${ex.id}','name',this.value)">
       <input class="ex-input ex-video-input" type="text" value="${esc(ex.videoUrl||'')}" placeholder="🔗 YouTube-Link (optional)" onchange="exProp('${blId}','${ex.id}','videoUrl',this.value)">
+      <select class="ex-input ex-unit-select" aria-label="Einheit der Übung (Wiederholungen, Sekunden, Minuten, Meter)" onchange="exProp('${blId}','${ex.id}','unit',this.value)">${EX_UNITS.map(u => `<option value="${u[0]}"${(ex.unit||'')===u[0]?' selected':''}>${u[1]}</option>`).join('')}</select>
     </td>
     ${cols.map(c => `<td><input class="ex-input ex-num-input" type="text" value="${esc((ex.metrics&&ex.metrics[c.key])||'')}" placeholder="${esc(c.label)}" onchange="exMetric('${blId}','${ex.id}','${c.key}',this.value)"></td>`).join('')}
     <td><input class="ex-input" type="text" value="${esc(ex.notes)}" placeholder="Cue / Hinweis…" onchange="exProp('${blId}','${ex.id}','notes',this.value)"></td>
@@ -1587,7 +1593,7 @@ function buildPlayerPlan(p, week, title, ref) {
         ex: bl.exercises.filter(ex => (ex.name || '').trim()).map(ex => ({
           id: ex.id, name: ex.name.trim(),
           m: cols.map(c => String((ex.metrics && ex.metrics[c.key]) || '')),
-          cue: ex.notes || '', video: safeUrl(ex.videoUrl) || ''
+          cue: ex.notes || '', video: safeUrl(ex.videoUrl) || '', unit: EX_UNITS.some(u => u[0] === ex.unit) ? ex.unit : ''
         }))
       })).filter(bl => bl.ex.length)
     })).filter(s => s.blocks.length)

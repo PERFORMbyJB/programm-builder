@@ -73,6 +73,7 @@ h2{font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;
 .stick .c{flex:none;font-size:12.5px;font-weight:700;color:var(--acc)}
 /* Sätze */
 .sethead,.setrow{display:grid;grid-template-columns:30px 1fr 1fr 1fr;gap:8px;align-items:center}
+.sethead.tm,.setrow.tm{grid-template-columns:30px 1fr 1fr}
 .sethead{margin-top:12px;font-size:10.5px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--dim);text-align:center}
 .sets{display:grid;gap:8px;margin-top:6px}
 .sn{font-weight:700;color:var(--dim);text-align:center}
@@ -283,7 +284,7 @@ function sanitizePlan(o) {
       var ex = arr(b.ex, LIM.ex, 'Übungen je Block').filter(isObj).map(function (e, ei) {
         var m = arr(e.m, LIM.cols, 'Werte').slice(0, cols.length).map(function (v) { return str(v, 40); });
         while (m.length < cols.length) m.push('');
-        return { id: uniq(e.id, sid + 'b' + bi + 'e' + ei), name: str(e.name, 100), m: m, cue: str(e.cue, 400), video: safeUrl(e.video) };
+        return { id: uniq(e.id, sid + 'b' + bi + 'e' + ei), name: str(e.name, 100), m: m, unit: hasUnit(e.unit) ? e.unit : '', cue: str(e.cue, 400), video: safeUrl(e.video) };
       }).filter(function (e) { return e.name; });
       return { name: str(b.name, 60), color: typeof b.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.color) ? b.color : '#4B8EF0', ex: ex };
     }).filter(function (b) { return b.ex.length; });
@@ -347,6 +348,18 @@ function openPlan(plan) {
 
 /* ───────── Plan-Abfragen ───────── */
 function allEx(s) { var out = []; s.blocks.forEach(function (b) { b.ex.forEach(function (x) { out.push(x); }); }); return out; }
+/* Einheit der Hauptangabe: vom Coach im Builder gesetzt (unit), sonst aus dem Text der Spalte „Wdh / Zeit“ geraten */
+var UNIT_LBL = { reps: 'Wdh', sek: 'Sek', min: 'Min', m: 'Meter' };
+function hasUnit(v) { return typeof v === 'string' && Object.prototype.hasOwnProperty.call(UNIT_LBL, v); }
+function unitOf(x) {
+  if (hasUnit(x.unit)) return x.unit;
+  var t = '';
+  for (var i = 0; i < rec.plan.cols.length; i++) { var c = rec.plan.cols[i]; if (c.k === 'reps' || /wdh|zeit/i.test(c.l)) { t = x.m[i] || ''; break; } }
+  if (/\d\s*min\w*\b/i.test(t)) return 'min';
+  if (/\d\s*(s|sek\w*|sec\w*)\b/i.test(t)) return 'sek';
+  if (/\d\s*(m|meter)\b/i.test(t)) return 'm';
+  return 'reps';
+}
 function setsCol() {
   for (var i = 0; i < rec.plan.cols.length; i++) { var c = rec.plan.cols[i]; if (c.k === 'sets' || /^(sets?|sätze|satz|serien)$/i.test(c.l)) return i; }
   return -1;
@@ -476,6 +489,7 @@ function exCard(s, x, upd) {
   cols.forEach(function (c, i) { if (x.m[i]) chips.push(h('span', { class: 'chip' }, h('b', { text: c.l }), x.m[i])); });
   var sets = setsOf(s.id, x) || (function () { var n = plannedSets(x), a = []; while (a.length < n) a.push({ r: '', l: '', e: '' }); return a; })();
   var rows = h('div', { class: 'sets' }), lbl = h('b'), e = h('div', { class: 'err', role: 'alert' });
+  var un = unitOf(x), isW = un === 'reps';
   function persist() { rec.log[s.id] = rec.log[s.id] || {}; rec.log[s.id][x.id] = sets; save(); upd(); }
   function inp(z, k, label, mode, neg) {
     var el = h('input', { type: 'text', inputmode: mode, enterkeyhint: 'next', placeholder: label, value: z[k], maxlength: 6, autocomplete: 'off', 'aria-label': x.name + ' Satz ' + (sets.indexOf(z) + 1) + ' ' + label });
@@ -491,12 +505,12 @@ function exCard(s, x, upd) {
   }
   function paint() {
     rows.textContent = '';
-    sets.forEach(function (z, i) { rows.appendChild(h('div', { class: 'setrow' }, h('span', { class: 'sn', text: String(i + 1) }), inp(z, 'r', 'Wdh', 'numeric'), inp(z, 'l', 'Last', 'decimal', true), inp(z, 'e', 'RPE', 'decimal'))); });
+    sets.forEach(function (z, i) { rows.appendChild(h('div', { class: 'setrow' + (isW ? '' : ' tm') }, h('span', { class: 'sn', text: String(i + 1) }), inp(z, 'r', UNIT_LBL[un], isW ? 'numeric' : 'decimal'), isW ? inp(z, 'l', 'Last', 'decimal', true) : null, inp(z, 'e', 'RPE', 'decimal'))); });
     lbl.textContent = sets.length + (sets.length === 1 ? ' Satz' : ' Sätze');
   }
   function setCnt(d) {
     var n = sets.length + d; if (n < 1 || n > LIM.sets) return;
-    if (d > 0) sets.push({ r: '', l: sets.length ? sets[sets.length - 1].l : '', e: '' });
+    if (d > 0) sets.push({ r: '', l: isW && sets.length ? sets[sets.length - 1].l : '', e: '' });
     else { var last = sets[sets.length - 1]; if (filled(last) && !confirm('Satz ' + sets.length + ' enthält Werte. Trotzdem entfernen?')) return; sets.pop(); }
     persist(); paint();
   }
@@ -506,7 +520,7 @@ function exCard(s, x, upd) {
     chips.length ? h('div', { class: 'chips', 'aria-label': 'Vorgabe' }, chips) : null,
     x.cue ? h('div', { class: 'meta', text: x.cue }) : null,
     x.video ? h('a', { class: 'vid', href: x.video, target: '_blank', rel: 'noopener noreferrer', text: '▶ Video ansehen' }) : null,
-    h('div', { class: 'sethead' }, h('span', { text: '#' }), h('span', { text: 'Wdh' }), h('span', { text: 'Last' }), h('span', { text: 'RPE' })),
+    h('div', { class: 'sethead' + (isW ? '' : ' tm') }, h('span', { text: '#' }), h('span', { text: UNIT_LBL[un] }), isW ? h('span', { text: 'Last' }) : null, h('span', { text: 'RPE' })),
     rows, e,
     h('div', { class: 'stp' }, h('button', { type: 'button', text: '−', 'aria-label': 'Einen Satz weniger', onclick: function () { setCnt(-1); } }), lbl, h('button', { type: 'button', text: '+', 'aria-label': 'Einen Satz mehr', onclick: function () { setCnt(1); } })));
 }
@@ -583,7 +597,7 @@ function buildExport() {
         var z = (setsOf(s.id, x) || []).filter(filled);
         if (!z.length) return null;
         var vg = {}; p.cols.forEach(function (c, i) { if (x.m[i]) vg[c.l] = x.m[i]; });
-        return { id: x.id, name: x.name, vorgabe: vg, sets: z.map(setOut) };
+        return { id: x.id, name: x.name, einheit: unitOf(x), vorgabe: vg, sets: z.map(setOut) };
       }).filter(Boolean) };
     }),
     antworten: { umfang: a.umfang, belastung: a.belastung, schlaf: a.schlaf, beschwerden: a.beschwerden, anmerkung: str(a.anmerkung, 500) },
@@ -632,7 +646,7 @@ function sheetDone(how, name) {
 }
 
 /* ───────── Druckansicht (ein Blatt pro Einheit) ───────── */
-function setTxt(z) { var o = setOut(z); return (o.wdh != null ? o.wdh : '–') + (o.last != null ? ' × ' + String(o.last).replace('.', ',') : '') + (o.rpe != null ? ' @' + String(o.rpe).replace('.', ',') : ''); }
+function setTxt(z, un) { var o = setOut(z); if (un && un !== 'reps') return (o.wdh != null ? String(o.wdh).replace('.', ',') + ' ' + UNIT_LBL[un] : '–') + (o.rpe != null ? ' @' + String(o.rpe).replace('.', ',') : ''); return (o.wdh != null ? o.wdh : '–') + (o.last != null ? ' × ' + String(o.last).replace('.', ',') : '') + (o.rpe != null ? ' @' + String(o.rpe).replace('.', ',') : ''); }
 function printWeek() {
   var root = document.getElementById('print-root'), p = rec.plan, a = rec.ans;
   root.textContent = '';
@@ -648,10 +662,10 @@ function printWeek() {
       b.ex.forEach(function (x) {
         var vg = []; p.cols.forEach(function (c, i) { if (x.m[i]) vg.push(c.l + ' ' + x.m[i]); });
         var z = (setsOf(s.id, x) || []).filter(filled);
-        tb.appendChild(h('tr', null, h('td', { class: 'pe', text: x.name }), h('td', { text: vg.join(' · ') }), h('td', { text: z.length ? z.map(setTxt).join('  |  ') : 'nicht eingetragen' })));
+        tb.appendChild(h('tr', null, h('td', { class: 'pe', text: x.name }), h('td', { text: vg.join(' · ') }), h('td', { text: z.length ? z.map(function (q) { return setTxt(q, unitOf(x)); }).join('  |  ') : 'nicht eingetragen' })));
       });
       page.appendChild(h('table', { class: 'pt' }, h('colgroup', null, h('col', { style: 'width:30%' }), h('col', { style: 'width:30%' }), h('col', { style: 'width:40%' })),
-        h('thead', null, h('tr', null, h('th', { text: 'Übung' }), h('th', { text: 'Vorgabe' }), h('th', { text: 'Ist (Wdh × Last @RPE)' }))), tb));
+        h('thead', null, h('tr', null, h('th', { text: 'Übung' }), h('th', { text: 'Vorgabe' }), h('th', { text: 'Ist (Wdh/Zeit × Last @RPE)' }))), tb));
     });
     var kc = ((rec.notes || {})[s.id] || '').trim();
     if (kc) page.appendChild(h('div', { class: 'pn', text: 'Kommentar: ' + kc }));
