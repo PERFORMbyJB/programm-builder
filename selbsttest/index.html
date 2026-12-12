@@ -185,7 +185,7 @@ function vorbereitung() {
 
   app.appendChild(h('h2', null, 'So filmst du die Sprünge'));
   app.appendChild(h('div', { class: 'card' }, h('ol', null,
-    h('li', null, 'Handy ', h('b', null, 'quer'), ' auf den Boden legen oder ganz unten anlehnen, ca. 1,5–2 m vor dir.'),
+    h('li', null, 'Handy ', h('b', null, 'hochkant'), ' (nicht quer!) ganz unten am Boden anlehnen, ca. 1,5–2 m vor dir. Man soll ', h('b', null, 'möglichst viel vom Körper'), ' sehen, ', h('b', null, 'insbesondere die Beine und den Boden'), '.'),
     h('li', null, h('b', null, 'Deine Füße müssen komplett im Bild sein'), ', vor dem Absprung, in der Luft und bei der Landung.'),
     h('li', null, 'Handy nicht bewegen, nicht zoomen. Kein Gegenlicht.'),
     h('li', null, 'Aufnahme starten, ', h('b', null, 'bevor'), ' du in die Hocke gehst, und erst stoppen, wenn du nach der Landung stehst.'),
@@ -195,14 +195,17 @@ function vorbereitung() {
   app.appendChild(h('div', { class: 'card' }, h('ol', null,
     h('li', null, '3–4 min locker bewegen: auf der Stelle laufen, Hampelmann, Seilspringen.'),
     h('li', null, '10 Ausfallschritte, 10 Beinschwünge je Bein, 10 Kniebeugen.'),
-    h('li', null, '2 × 10 kleine Hüpfer auf der Stelle.'),
-    h('li', null, '3 Probesprünge nach oben, steigernd: locker, mittel, fast voll.'))));
+    h('li', null, '2 × 10 Pogo Jumps (kleine Sprünge auf der Stelle).'),
+    h('li', null, '3 beidbeinige Sprünge nach oben, steigernd: locker, mittel, fast voll.'))));
 
   app.appendChild(h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn pri', onclick: function () { go('tests'); } }, 'Weiter zu den Tests')));
 }
 
-function testCard(nr, title, items, extra) {
-  return h('div', { class: 'card' }, h('h3', null, h('span', { class: 'tag' }, 'Test ' + nr), title), h('ol', null, items.map(function (i) { return h('li', null, i); })), extra);
+function refLink(url) {
+  return h('p', { style: 'margin:10px 0 0' }, h('a', { href: url, target: '_blank', rel: 'noopener' }, '▶ So geht\u2019s: Referenzvideo ansehen'));
+}
+function testCard(nr, title, items, extra, ref) {
+  return h('div', { class: 'card' }, h('h3', null, h('span', { class: 'tag' }, 'Test ' + nr), title), ref ? refLink(ref) : null, h('ol', null, items.map(function (i) { return h('li', null, i); })), extra);
 }
 function repInput(k) {
   return h('div', null, h('label', { class: 'f' }, k.slice(-1) === 'L' ? 'Links (Wdh.)' : 'Rechts (Wdh.)'),
@@ -216,14 +219,14 @@ function tests() {
     'Hände an die Hüfte, die bleiben dort während des ganzen Sprungs.',
     h('span', null, 'Schnell in die Hocke (so tief, wie es sich natürlich anfühlt) und sofort ', h('b', null, 'so hoch wie möglich'), ' springen.'),
     'In der Luft Beine und Füße gestreckt lassen. Auf den Fußballen landen, die Knie erst nach dem Bodenkontakt beugen. Auf derselben Stelle landen.',
-    h('span', null, h('b', null, '3 Versuche'), ', jeder als eigenes Zeitlupen-Video.')]));
+    h('span', null, h('b', null, '3 Versuche'), ', jeder als eigenes Zeitlupen-Video.')], null, 'https://youtu.be/rSaR_Aq38SQ'));
 
   app.appendChild(testCard(2, 'Squat Jump (SJ)', [
     'Hände an die Hüfte.',
     h('span', null, 'Langsam in die Hocke (Knie ca. 90°), ', h('b', null, '2 Sekunden halten.')),
     h('span', null, 'Dann aus der Position ', h('b', null, 'so hoch wie möglich'), ' springen, ', h('b', null, 'ohne vorher noch einmal runterzugehen'), '. Genau das sehe ich im Video.'),
     'Beine und Füße in der Luft gestreckt, auf den Fußballen landen, Knie erst nach dem Bodenkontakt beugen.',
-    h('span', null, h('b', null, '3 Versuche'), ', jeder als eigenes Zeitlupen-Video.')]));
+    h('span', null, h('b', null, '3 Versuche'), ', jeder als eigenes Zeitlupen-Video.')], null, 'https://youtube.com/shorts/1BNnEMy_RyY'));
 
   app.appendChild(testCard(3, 'Single Leg Box Squat', [
     'Vor die Box stellen, Box ca. 50 cm. Auf einem Bein stehen, das andere leicht nach vorn halten. Arme vor der Brust verschränkt.',
@@ -231,15 +234,15 @@ function tests() {
     'Gleichmäßiges Tempo, ca. 1 Wiederholung pro 2–3 Sekunden.',
     h('span', null, h('b', null, 'So viele saubere Wiederholungen wie möglich. '), 'Stopp, wenn das Knie nach innen fällt, du dich absetzt, die Hände hilfst oder das andere Bein den Boden berührt.'),
     'Erst links, 2 min Pause, dann rechts.'],
-    h('div', { class: 'g2' }, repInput('slsL'), repInput('slsR'))));
+    h('div', { class: 'g2' }, repInput('slsL'), repInput('slsR')), 'https://youtube.com/shorts/UjfJCWo__hk'));
 
   app.appendChild(testCard(4, 'Single Leg Hamstring Bridge', [
-    'Rückenlage, eine Ferse auf derselben Box (ca. 50 cm), Knie leicht gebeugt (ca. 20°, also fast gestreckt). Das andere Bein senkrecht nach oben, Arme vor der Brust verschränkt.',
+    'Rückenlage, eine Ferse auf derselben Box (ca. 50 cm), Knie leicht gebeugt (ca. 20°, also fast gestreckt). Das andere Bein senkrecht nach oben, Arme neben dem Körper flach auf dem Boden.',
     'Über die Ferse das Becken hochdrücken, bis Hüfte gestreckt ist. Wieder ablassen, bis der Po den Boden antippt.',
     'Gleichmäßiges Tempo, ca. 1 Wiederholung pro 2 Sekunden.',
     h('span', null, h('b', null, 'So viele saubere Wiederholungen wie möglich. '), 'Stopp, wenn das Becken kippt oder du nicht mehr ganz hochkommst.'),
     'Erst links, 2 min Pause, dann rechts. Muskelbrennen durch Ermüdung ist normal. Bei stechendem Schmerz oder Krampf: sofort aufhören.'],
-    h('div', { class: 'g2' }, repInput('slhbL'), repInput('slhbR'))));
+    h('div', { class: 'g2' }, repInput('slhbL'), repInput('slhbR')), 'https://youtu.be/EA2QNF7dVZA'));
 
   app.appendChild(h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn pri', onclick: function () { go('senden'); } }, 'Weiter zum Senden')));
 }
