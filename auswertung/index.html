@@ -305,7 +305,7 @@ function commentCard(c, showWho) {
   return h('div', { class: 'quote' }, h('b', { text: (showWho ? who(c.e) + ' · Woche ' + c.e.woche + ' · ' : '') + c.where }), c.text);
 }
 var TAB_KEY = 'perform_auswertung_tab', selWeek = '';
-var exF = { q: '', load: 'all', rpe: 0, sort: 'rpeMax', dir: -1, open: {}, metric: '' };
+var exF = { q: '', load: 'all', rpe: 0, sort: 'rpeMax', dir: -1, open: {}, metric: '', cmp: {}, cmpMetric: 'e1', cmpIdx: true };
 function weekKey(e) { return e.planId + '|' + (e.id || e.exportiert); }
 
 /* ───────── Diagramme ───────── */
@@ -419,6 +419,47 @@ function exChart(v, multi) {
     cur[0] === 'e1' ? h('div', { class: 'sub', text: 'Schätzung nach Epley (Last × (1 + Wdh/30)), nur Sätze mit 1–10 Wdh. Bei Wdh über 5 wird sie unsicher; kein echter Maximaltest.' }) : null);
 }
 
+/* Vergleich mehrerer Übungen in einem Diagramm (nur Übungen mit Last, ein Spieler) */
+var CMP_COL = ['#4B8EF0', '#F5B041', '#4ADE80', '#F472B6', '#A78BFA', '#2DD4BF'];
+function weekVals(v, mk, weeks) {
+  var by = {};
+  v.occ.forEach(function (o) { var x = occStat(o)[mk]; if (x != null) (by[o.w] = by[o.w] || []).push(x); });
+  return weeks.map(function (w) {
+    var a = by[w]; if (!a) return null;
+    return mk === 'vol' ? a.reduce(function (p, q) { return p + q; }, 0) : (mk === 'max' || mk === 'e1') ? Math.max.apply(null, a) : mean(a);
+  });
+}
+function cmpCard(all, multi) {
+  var pool = all.filter(function (v) { return v.load && !v.time; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'de'); });
+  var card = h('div', { class: 'card' }, h('b', { text: 'Übungen vergleichen' }));
+  if (multi) return h('div', { class: 'card' }, h('b', { text: 'Übungen vergleichen' }), h('div', { class: 'sub', style: 'margin-top:6px', text: 'Dafür oben einen einzelnen Spieler wählen.' }));
+  if (pool.length < 2) return h('div', { class: 'card' }, h('b', { text: 'Übungen vergleichen' }), h('div', { class: 'sub', style: 'margin-top:6px', text: 'Es braucht mindestens zwei Übungen mit Last.' }));
+  var chosen = pool.filter(function (v) { return exF.cmp[v.key]; }).slice(0, 6);
+  var chips = h('div', { class: 'row', style: 'flex-wrap:wrap;margin-top:8px' }, pool.map(function (v) {
+    var on = !!exF.cmp[v.key], i = chosen.indexOf(v);
+    return h('button', { class: 'btn sm' + (on ? ' pri' : ''), type: 'button', 'aria-pressed': on ? 'true' : 'false', text: v.name, onclick: function () {
+      if (on) delete exF.cmp[v.key]; else if (chosen.length >= 6) { return; } else exF.cmp[v.key] = true; render(); } });
+  }));
+  var mets = [['e1', 'Geschätztes 1RM'], ['max', 'Max. Last'], ['vol', 'Volumen'], ['wdh', 'Ø Wdh pro Satz'], ['rpe', 'Ø RPE']];
+  var ms = h('select', { 'aria-label': 'Kennzahl vergleichen', onchange: function () { exF.cmpMetric = ms.value; render(); } }, mets.map(function (m) { return h('option', { value: m[0], text: m[1], selected: m[0] === exF.cmpMetric ? true : null }); }));
+  var idx = h('input', { type: 'checkbox', checked: exF.cmpIdx, id: 'cmpidx', onchange: function () { exF.cmpIdx = idx.checked; render(); } });
+  var useIdx = exF.cmpIdx && exF.cmpMetric !== 'rpe';
+  card.appendChild(h('div', { class: 'row', style: 'margin-top:8px;flex-wrap:wrap' }, ms, h('label', { for: 'cmpidx', style: 'display:flex;gap:6px;align-items:center;font-size:13px' }, idx, 'Index (erste Einheit = 100 %)')));
+  card.appendChild(chips);
+  if (!chosen.length) { card.appendChild(h('div', { class: 'sub', style: 'margin-top:8px', text: 'Übungen antippen (bis zu 6), um sie zu vergleichen.' })); return card; }
+  var weeks = []; chosen.forEach(function (v) { v.occ.forEach(function (o) { if (weeks.indexOf(o.w) < 0) weeks.push(o.w); }); }); weeks.sort(function (a, b) { return a - b; });
+  var series = chosen.map(function (v, i) {
+    var vals = weekVals(v, exF.cmpMetric, weeks);
+    if (useIdx) { var base = vals.filter(function (x) { return x != null; })[0]; vals = vals.map(function (x) { return x != null && base ? Math.round(x / base * 1000) / 10 : null; }); }
+    return { name: v.name, color: CMP_COL[i], vals: vals };
+  });
+  var ax = niceAxis([].concat.apply([], series.map(function (q) { return q.vals; })));
+  card.appendChild(h('div', { class: 'ct', style: 'margin-top:10px' }, series.map(function (q) { return h('span', { class: 'lg' }, h('i', { style: 'background:' + q.color }), q.name); })));
+  card.appendChild(ax ? lineChart(weeks.map(function (w) { return 'W' + w; }), series, ax.lo, ax.hi, ax.ticks) : h('div', { class: 'sub', text: 'Keine Werte für diese Kennzahl.' }));
+  card.appendChild(h('div', { class: 'sub', text: (useIdx ? 'Werte in % der ersten Einheit je Übung, damit unterschiedlich schwere Übungen vergleichbar sind. ' : '') + 'Ein Punkt pro Woche (bei mehreren Einheiten: Maximum bzw. Summe bzw. Mittel je nach Kennzahl).' + (exF.cmpMetric === 'e1' ? ' 1RM ist eine Schätzung nach Epley.' : '') }));
+  return card;
+}
+
 /* Tab 2: Übungen über alle ausgewählten Wochen, filter- und sortierbar */
 function exAgg(list) {
   var m = {};
@@ -484,6 +525,7 @@ function viewEx(list) {
   });
   paint();
   wrap.appendChild(h('h2', { text: 'Übungen' }));
+  wrap.appendChild(cmpCard(all, multi));
   wrap.appendChild(h('div', { class: 'flt' }, q, ld, rp, reset));
   wrap.appendChild(cnt);
   wrap.appendChild(h('div', { class: 'tw' }, h('table', null, h('thead', null, h('tr', null, ths)), tbody)));
