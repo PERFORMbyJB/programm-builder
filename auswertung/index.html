@@ -214,6 +214,7 @@ function save() { storageOK = lsSet(KEY, JSON.stringify({ v: 1, entries: entries
 function addText(text, label) {
   var o;
   try { o = JSON.parse(text); } catch (e) { logLines.push(['no', label + ': kein gültiges JSON – nichts übernommen']); return; }
+  if (isObj(o) && o.app === 'perform-auswertung-backup') { restoreBackup(o, label); return; }
   var list = Array.isArray(o) ? o : [o], ok = 0;
   list.slice(0, 200).forEach(function (item, i) {
     var lbl = label + (list.length > 1 ? ' #' + (i + 1) : '');
@@ -224,6 +225,45 @@ function addText(text, label) {
     ok++; logLines.push(['ok', lbl + ': ' + who(e) + ' · Woche ' + e.woche + (j >= 0 ? ' aktualisiert' : ' übernommen')]);
   });
   if (ok) { if (entries.length > LIM.entries) entries = entries.slice(-LIM.entries); save(); }
+}
+// Backup: alle Wochen + Zusammenführungen. Beim Einspielen gilt wie beim Import: neuerer Stand je Woche gewinnt.
+var BK_KEY = 'perform_auswertung_last_backup';
+function backupJson() { return JSON.stringify({ app: 'perform-auswertung-backup', v: 1, erstellt: new Date().toISOString(), entries: entries, alias: alias }); }
+function restoreBackup(o, label) {
+  if (!Array.isArray(o.entries)) { logLines.push(['no', label + ': Backup unvollständig – nichts übernommen']); return; }
+  var add = 0, upd = 0, skip = 0;
+  o.entries.slice(0, LIM.entries).forEach(function (raw) {
+    var e; try { e = sanitizeExport(Object.assign({ app: 'perform-player', v: 1, einwilligung: { beschwerden: isObj(raw) && isObj(raw.antworten) && raw.antworten.beschwerden != null } }, raw)); } catch (x) { skip++; return; }
+    var j = -1; entries.forEach(function (x, k) { if (sameWeek(x, e)) j = k; });
+    if (j >= 0 && entries[j].exportiert >= e.exportiert) { skip++; return; }
+    if (j >= 0) { entries[j] = e; upd++; } else { entries.push(e); add++; }
+  });
+  if (isObj(o.alias)) Object.keys(o.alias).slice(0, 200).forEach(function (k) { var t = o.alias[k]; if (typeof t === 'string' && /^[kni]:/.test(k) && /^[kni]:/.test(t) && k.length < 120 && t.length < 120 && k !== t && !has(alias, k)) alias[k] = t; });
+  lsSet(ALIAS_KEY, JSON.stringify(alias));
+  if (entries.length > LIM.entries) entries = entries.slice(-LIM.entries);
+  save();
+  logLines.push(['ok', label + ': Backup eingespielt – ' + add + ' neue, ' + upd + ' aktualisierte Wochen' + (skip ? ', ' + skip + ' übersprungen (schon in gleichem oder neuerem Stand da)' : '')]);
+}
+function backupCard() {
+  var lb = parseInt(lsGet(BK_KEY, '0'), 10) || 0, days = lb ? Math.floor((Date.now() - lb) / 86400000) : null, msg = h('div', { class: 'sub', role: 'status', style: 'margin-top:8px' });
+  var td = new Date(); var name = 'PERFORM_Auswertung_Backup_' + td.getFullYear() + '-' + pad(td.getMonth() + 1) + '-' + pad(td.getDate()) + '.json';
+  function done() { lsSet(BK_KEY, String(Date.now())); render(); }
+  var save1 = h('button', { class: 'btn pri', type: 'button', text: 'Backup als Datei speichern', onclick: function () {
+    var blob = new Blob([backupJson()], { type: 'application/json' });
+    function dl() { var a = h('a', { href: URL.createObjectURL(blob), download: name }); document.body.appendChild(a); a.click(); a.remove(); done(); }
+    try { var f = new File([blob], name, { type: 'application/json' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { navigator.share({ files: [f], title: name }).then(done, function (e) { if (!e || e.name !== 'AbortError') dl(); }); return; } } catch (e) { }
+    dl();
+  } });
+  var cp = h('button', { class: 'btn', type: 'button', text: 'Als Text kopieren', onclick: function () {
+    var txt = backupJson();
+    function ok() { lsSet(BK_KEY, String(Date.now())); msg.textContent = 'Kopiert. In Notizen oder Nachricht an dich selbst einfügen.'; }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok, function () { msg.textContent = 'Kopieren nicht möglich. Bitte „Als Datei speichern“ nutzen.'; }); else msg.textContent = 'Kopieren nicht möglich. Bitte „Als Datei speichern“ nutzen.';
+  } });
+  return h('div', { class: 'card' }, h('b', { text: 'Backup' }),
+    h('div', { class: 'sub', style: 'margin:6px 0', text: 'Die Daten liegen nur in diesem Browser. Wer den Browserverlauf löscht oder das Gerät wechselt, verliert sie. Zurückspielen: Backup-Datei oben bei „Dateien wählen“ importieren (neuere Stände bleiben, es wird nichts doppelt angelegt).' }),
+    h('div', { class: 'kv', text: 'Letztes Backup: ' + (days === null ? 'noch nie' : days === 0 ? 'heute' : days === 1 ? 'gestern' : 'vor ' + days + ' Tagen') + ' · ' + entries.length + (entries.length === 1 ? ' Woche' : ' Wochen') }),
+    h('div', { class: 'row', style: 'margin-top:8px;flex-wrap:wrap' }, save1, cp), msg,
+    h('div', { class: 'sub', style: 'margin-top:8px', text: 'Das Backup enthält auch Beschwerden-Angaben und Kommentare der Spieler. Nur an einem sicheren Ort ablegen und nicht weitergeben.' }));
 }
 // Gleiche Woche desselben Spielers: über die zufällige ID aus der Spieler-App (bleibt bei erneutem Export gleich).
 // Ältere Dateien ohne ID: nur bei gleichem Plan, Namen und Exportzeitpunkt.
@@ -573,6 +613,8 @@ function render() {
     h('h1', { text: 'Spieler-Rückmeldungen' }),
     h('div', { class: 'sub', text: 'Importiere die Wochendateien deiner Spieler. Alles bleibt in diesem Browser – nichts wird hochgeladen.' })];
   if (brokenStore) out.push(h('div', { class: 'banner red', role: 'alert', text: 'Der gespeicherte Stand war beschädigt und wurde unter „perform_auswertung_v1:defekt“ gesichert. Bitte Dateien neu importieren.' }));
+  var lbT = parseInt(lsGet(BK_KEY, '0'), 10) || 0;
+  if (entries.length && (!lbT || Date.now() - lbT > 7 * 86400000)) out.push(h('div', { class: 'banner', text: lbT ? 'Letztes Backup ist über 7 Tage her. Unten „Backup“ ausführen.' : 'Noch kein Backup gemacht. Unten „Backup“ ausführen.' }));
   if (!storageOK) out.push(h('div', { class: 'banner red', role: 'alert', text: 'Speichern im Browser nicht möglich. Importierte Daten gehen beim Schließen verloren.' }));
 
   // Import
@@ -585,7 +627,7 @@ function render() {
   out.push(h('div', { class: 'card' }, drop, ta, h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'btn', type: 'button', text: 'Text importieren', onclick: function () { logLines = []; if (ta.value.length > LIM.file) logLines.push(['no', 'Text zu groß']); else addText(ta.value, 'Text'); render(); } })),
     logLines.length ? h('div', { class: 'log', role: 'status' }, logLines.map(function (l) { return h('div', { class: l[0], text: (l[0] === 'ok' ? '✓ ' : l[0] === 'no' ? '✕ ' : '· ') + l[1] }); })) : null));
 
-  if (!entries.length) { out.push(h('div', { class: 'empty', text: 'Noch keine Daten importiert.' })); mount(app, out); return; }
+  if (!entries.length) { out.push(h('div', { class: 'empty', text: 'Noch keine Daten importiert. Hast du ein Backup? Die Backup-Datei kannst du oben genauso importieren.' })); mount(app, out); return; }
 
   // Filter
   var gs = groups(), sel = lsGet(SEL_KEY, '');
@@ -612,6 +654,7 @@ function render() {
   out.push(h('div', { class: 'tabs', role: 'tablist' }, TABS.map(function (t) { return h('button', { class: 'tabbtn' + (t[0] === tab ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': t[0] === tab ? 'true' : 'false', text: t[1], onclick: function () { lsSet(TAB_KEY, t[0]); render(); } }); })));
   out.push(tab === 'woche' ? viewWeek(list) : tab === 'uebungen' ? viewEx(list) : viewTrend(list, sel, gs));
 
+  out.push(backupCard());
   var armedAll = false, clr = h('button', { class: 'btn ghost danger', type: 'button', text: 'Alle importierten Daten löschen' });
   clr.addEventListener('click', function () { if (!armedAll) { armedAll = true; clr.textContent = 'Nochmal tippen: ' + entries.length + ' Wochen werden gelöscht'; return; } entries = []; logLines = []; save(); render(); });
   out.push(h('div', { class: 'row', style: 'margin-top:20px;justify-content:center' }, clr), h('div', { class: 'foot', text: 'Daten liegen nur in diesem Browser (localStorage). Original-Dateien aufbewahren.' }));
