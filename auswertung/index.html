@@ -243,9 +243,25 @@ function readFiles(files) {
 
 /* ───────── Kennzahlen ───────── */
 function who(e) { return e.kuerzel || e.name || 'ohne Kürzel · ' + (e.id || e.exportiert).slice(0, 4); }
-function groupKey(e) { return e.kuerzel ? 'k:' + e.kuerzel : e.name ? 'n:' + e.name : 'i:' + (e.id || e.planId + e.exportiert); }
+function rawKey(e) { return e.kuerzel ? 'k:' + e.kuerzel : e.name ? 'n:' + e.name : 'i:' + (e.id || e.planId + e.exportiert); }
+// Manuelles Zusammenführen: alias[von] = nach. Liegt getrennt von den Wochen, bleibt also auch für später importierte Dateien gültig.
+var ALIAS_KEY = 'perform_auswertung_alias';
+function loadAlias() {
+  var o = {}; try { var d = JSON.parse(lsGet(ALIAS_KEY, '{}') || '{}'); if (isObj(d)) Object.keys(d).slice(0, 200).forEach(function (k) { if (typeof d[k] === 'string' && /^[kni]:/.test(k) && /^[kni]:/.test(d[k]) && k.length < 120 && d[k].length < 120 && k !== d[k]) o[k] = d[k]; }); } catch (e) {}
+  return o;
+}
+var alias = loadAlias();
+function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+function resolveKey(k) { for (var i = 0; i < 10 && has(alias, k); i++) k = alias[k]; return k; }
+function groupKey(e) { return resolveKey(rawKey(e)); }
+function mergeInto(from, to) {
+  from = resolveKey(from); to = resolveKey(to); if (from === to) return;
+  Object.keys(alias).forEach(function (k) { if (alias[k] === from) alias[k] = to; });
+  alias[from] = to; lsSet(ALIAS_KEY, JSON.stringify(alias));
+}
+function unmerge(from) { delete alias[from]; lsSet(ALIAS_KEY, JSON.stringify(alias)); }
 function groups() {
-  var g = {}; entries.forEach(function (e) { var k = groupKey(e); (g[k] = g[k] || { key: k, label: who(e), n: 0 }).n++; });
+  var g = {}; entries.forEach(function (e) { var k = groupKey(e), own = rawKey(e) === k; if (!g[k]) g[k] = { key: k, label: who(e), n: 0, own: own }; else if (own && !g[k].own) { g[k].label = who(e); g[k].own = true; } g[k].n++; });
   return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return a.label.localeCompare(b.label, 'de'); });
 }
 function allSets(e) { var out = []; e.sessions.forEach(function (se) { se.ex.forEach(function (x) { x.sets.forEach(function (z) { out.push(z); }); }); }); return out; }
@@ -499,6 +515,7 @@ function render() {
     h('option', { value: '', text: 'Alle Spieler (' + entries.length + (entries.length === 1 ? ' Woche)' : ' Wochen)') }),
     gs.map(function (g) { return h('option', { value: g.key, text: g.label + ' (' + g.n + ')', selected: g.key === sel ? true : null }); }));
   out.push(h('h2', { text: 'Auswahl' }), h('div', { class: 'row' }, selEl));
+  if (gs.length > 1 || Object.keys(alias).length) out.push(mergeCard(gs));
 
   var tab = lsGet(TAB_KEY, 'woche'); if (!TABS.some(function (t) { return t[0] === tab; })) tab = 'woche';
   var list = entries.filter(function (e) { return !sel || groupKey(e) === sel; }).sort(function (a, b) { return a.exportiert < b.exportiert ? -1 : 1; });
@@ -520,9 +537,25 @@ function render() {
   out.push(h('div', { class: 'row', style: 'margin-top:20px;justify-content:center' }, clr), h('div', { class: 'foot', text: 'Daten liegen nur in diesem Browser (localStorage). Original-Dateien aufbewahren.' }));
   mount(app, out);
 }
+function mergeCard(gs) {
+  var a = h('select', { 'aria-label': 'Diesen Eintrag verschieben' }, gs.map(function (g) { return h('option', { value: g.key, text: g.label + ' (' + g.n + ')' }); }));
+  var b = h('select', { 'aria-label': 'In diesen Spieler' }, gs.map(function (g) { return h('option', { value: g.key, text: g.label }); }));
+  if (gs.length > 1) b.selectedIndex = 1;
+  var go = h('button', { class: 'btn sm', type: 'button', text: 'Zusammenführen', onclick: function () {
+    if (a.value === b.value) { logLines = [['no', 'Bitte zwei verschiedene Spieler wählen']]; render(); return; }
+    var la = gs.filter(function (g) { return g.key === a.value; })[0], lb = gs.filter(function (g) { return g.key === b.value; })[0];
+    mergeInto(a.value, b.value); lsSet(SEL_KEY, resolveKey(b.value)); logLines = [['ok', (la ? la.label : a.value) + ' wurde mit ' + (lb ? lb.label : b.value) + ' zusammengeführt']]; render(); } });
+  var rows = Object.keys(alias).map(function (k) {
+    return h('div', { class: 'row', style: 'justify-content:space-between;margin-top:6px' }, h('span', { text: k.slice(2) + ' → ' + resolveKey(k).slice(2) }),
+      h('button', { class: 'btn sm ghost', type: 'button', text: 'Aufheben', onclick: function () { unmerge(k); render(); } }));
+  });
+  return h('div', { class: 'card' }, h('div', { class: 'sub', text: 'Spieler zusammenführen: für Einträge, die durch unterschiedliche Namen oder Kürzel getrennt wurden. Die Dateien selbst bleiben unverändert.' }),
+    h('div', { class: 'row', style: 'margin-top:8px;flex-wrap:wrap' }, a, h('span', { text: '→' }), b, go),
+    rows.length ? h('div', { style: 'margin-top:10px' }, h('div', { class: 'sub', text: 'Aktive Zusammenführungen' }), rows) : null);
+}
 function mount(app, out) { (function add(l) { l.forEach(function (n) { if (Array.isArray(n)) add(n); else if (n) app.appendChild(n); }); })(out); }
 
-window.__aw = { addText: addText, get entries() { return entries; }, render: render };
+window.__aw = { addText: addText, mergeInto: mergeInto, get entries() { return entries; }, render: render };
 render();
 })();
 </script>
