@@ -305,7 +305,7 @@ function commentCard(c, showWho) {
   return h('div', { class: 'quote' }, h('b', { text: (showWho ? who(c.e) + ' · Woche ' + c.e.woche + ' · ' : '') + c.where }), c.text);
 }
 var TAB_KEY = 'perform_auswertung_tab', selWeek = '';
-var exF = { q: '', load: 'all', rpe: 0, sort: 'rpeMax', dir: -1, open: {} };
+var exF = { q: '', load: 'all', rpe: 0, sort: 'rpeMax', dir: -1, open: {}, metric: '' };
 function weekKey(e) { return e.planId + '|' + (e.id || e.exportiert); }
 
 /* ───────── Diagramme ───────── */
@@ -381,6 +381,44 @@ function viewWeek(list) {
   return out;
 }
 
+/* Verlauf je Übung: ein Punkt pro Einheit, chronologisch */
+var METRICS = {
+  reps: [['max', 'Max. Last (kg)', 'kg'], ['e1', 'Geschätztes 1RM (kg)', 'kg'], ['vol', 'Volumen (kg)', 'kg'], ['wdh', 'Ø Wdh pro Satz', ''], ['rpe', 'Ø RPE', '']],
+  time: [['wdh', 'Ø Wert pro Satz', ''], ['max', 'Bester Satz', ''], ['rpe', 'Ø RPE', '']]
+};
+function occStat(o) {
+  var tm = o.un !== 'reps', w = [], l = [], e1 = [], vol = 0, r = [];
+  o.z.forEach(function (z) {
+    if (z.wdh != null) w.push(z.wdh);
+    if (z.rpe != null) r.push(z.rpe);
+    if (!tm && z.last != null && z.last > 0 && z.wdh != null) { vol += z.wdh * z.last; if (z.wdh >= 1 && z.wdh <= 10) e1.push(z.last * (1 + z.wdh / 30)); }
+    if (!tm && z.last != null && z.last > 0) l.push(z.last);
+  });
+  return { wdh: mean(w), max: tm ? (w.length ? Math.max.apply(null, w) : null) : (l.length ? Math.max.apply(null, l) : null), e1: e1.length ? Math.max.apply(null, e1) : null, vol: vol > 0 ? vol : null, rpe: mean(r) };
+}
+function niceAxis(vals) {
+  var v = vals.filter(function (x) { return x != null; }); if (!v.length) return null;
+  var mn = Math.min.apply(null, v), mx = Math.max.apply(null, v), span = mx - mn || Math.max(Math.abs(mx) * .2, 1);
+  var raw = span * 1.3 / 4, mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), st = [1, 2, 2.5, 5, 10].map(function (k) { return k * mag; }).filter(function (k) { return k >= raw; })[0];
+  var lo = Math.max(0, Math.floor((mn - span * .15) / st) * st), hi = lo + st * 4; while (hi < mx + span * .05) hi += st;
+  var t = []; for (var x = lo; x <= hi + st / 1e6; x += st) t.push(Math.round(x * 100) / 100);
+  return { lo: lo, hi: hi, ticks: t };
+}
+function exChart(v, multi) {
+  if (multi) return h('div', { class: 'sub', text: 'Für den Verlauf einer Übung oben einen einzelnen Spieler wählen.' });
+  var set = v.time ? METRICS.time : METRICS.reps, cur = set.filter(function (m) { return m[0] === exF.metric; })[0] || set[0];
+  var pts = v.occ.map(function (o) { return { l: 'W' + o.w, v: occStat(o)[cur[0]] }; });
+  var sel = h('select', { 'aria-label': 'Kennzahl für den Verlauf', onchange: function () { exF.metric = sel.value; render(); } }, set.map(function (m) { return h('option', { value: m[0], text: m[1], selected: m === cur ? true : null }); }));
+  var ax = niceAxis(pts.map(function (q) { return q.v; }));
+  var body = !ax || pts.filter(function (q) { return q.v != null; }).length < 2
+    ? h('div', { class: 'sub', style: 'margin:8px 0', text: 'Für diese Kennzahl gibt es noch zu wenige Werte (mindestens 2 Einheiten nötig).' })
+    : lineChart(pts.map(function (q) { return q.l; }), [{ name: cur[1], color: '#4B8EF0', vals: pts.map(function (q) { return q.v; }) }], ax.lo, ax.hi, ax.ticks);
+  var vals = pts.filter(function (q) { return q.v != null; }), chg = vals.length > 1 && vals[0].v ? Math.round((vals[vals.length - 1].v / vals[0].v - 1) * 100) : null;
+  return h('div', { class: 'card', style: 'margin:6px 0;max-width:560px' }, h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', { text: 'Verlauf' }), sel), body,
+    chg != null && cur[0] !== 'rpe' ? h('div', { class: 'sub', text: 'Erste → letzte Einheit: ' + (chg > 0 ? '+' : '') + chg + ' %' }) : null,
+    cur[0] === 'e1' ? h('div', { class: 'sub', text: 'Schätzung nach Epley (Last × (1 + Wdh/30)), nur Sätze mit 1–10 Wdh. Bei Wdh über 5 wird sie unsicher; kein echter Maximaltest.' }) : null);
+}
+
 /* Tab 2: Übungen über alle ausgewählten Wochen, filter- und sortierbar */
 function exAgg(list) {
   var m = {};
@@ -426,7 +464,7 @@ function viewEx(list) {
         h('td', { class: 'n', text: String(v.nw) }), h('td', { class: 'n', text: String(v.sets) }), h('td', { class: 'n', text: v.repsAvg == null ? '–' : f1(v.repsAvg) + (v.time ? ' ' + UNIT_LBL[v.time] : '') }),
         h('td', { class: 'n', text: v.kg > 0 ? Math.round(v.kg).toLocaleString('de-DE') + ' kg' : '–' }), h('td', { class: 'n', text: v.max == null || v.time ? '–' : num(v.max) + ' kg' }),
         h('td', { class: 'n', text: f1(v.rpeAvg) }), h('td', { class: 'n' + (v.rpeMax != null && v.rpeMax >= 9 ? ' yes' : ''), text: v.rpeMax == null ? '–' : num(v.rpeMax) })));
-      if (open) tbody.appendChild(h('tr', { class: 'xd' }, h('td', { colspan: '8' }, v.occ.map(function (o) {
+      if (open) tbody.appendChild(h('tr', { class: 'xd' }, h('td', { colspan: '8' }, exChart(v, multi), v.occ.map(function (o) {
         return h('div', { class: 'oc' }, h('b', { text: (multi ? o.p + ' · ' : '') + 'W' + o.w + ' · ' + (o.s || 'Einheit') + ': ' }), o.z.map(function (z) { return fmtSet(z, o.un); }).join('  |  '));
       }))));
     });
