@@ -100,10 +100,43 @@ tr.xd td{background:var(--card2);font-size:12.5px}
 .cm{margin:0 0 10px}
 .cm .who{font-size:11.5px;color:var(--muted);margin-bottom:2px}
 .foot{font-size:11.5px;color:var(--dim);text-align:center;margin-top:30px}
+#print-root{display:none}
+@media print{
+  @page{size:A4;margin:12mm}
+  html,body{background:#fff !important;color:#000 !important}
+  body>*:not(#print-root){display:none !important}
+  #print-root{display:block !important;font-family:"Montserrat",Arial,sans-serif;color:#000;font-size:10.5px;line-height:1.35}
+  #print-root .ph{border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:10px}
+  #print-root .ph .top{display:flex;justify-content:space-between;align-items:baseline}
+  #print-root .ph .lg{font-size:15px;font-weight:700;letter-spacing:2px}
+  #print-root .ph .lg span{color:#1D4579}
+  #print-root .ph .mt{font-size:10px;color:#555;font-weight:600}
+  #print-root .ph .nm{font-size:18px;font-weight:700;margin-top:4px}
+  #print-root h3{font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;margin:12px 0 4px;color:#1D4579;break-after:avoid}
+  #print-root table{width:100%;border-collapse:collapse;font-size:10px;margin-bottom:6px}
+  #print-root th{font-size:8.5px;text-transform:uppercase;letter-spacing:.4px;text-align:left;color:#333;padding:3px 5px;border-bottom:1px solid #999}
+  #print-root td{padding:3px 5px;border-bottom:1px solid #ddd;vertical-align:top;overflow-wrap:anywhere}
+  #print-root td.n,#print-root th.n{text-align:right;white-space:nowrap}
+  #print-root tr{break-inside:avoid}
+  #print-root .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:4px 0}
+  #print-root .kpi{border:1px solid #bbb;border-radius:6px;padding:6px 8px}
+  #print-root .kpi b{display:block;font-size:15px}
+  #print-root .kpi span{font-size:8.5px;text-transform:uppercase;letter-spacing:.5px;color:#444}
+  #print-root .kpi i{display:block;font-style:normal;font-size:9px;color:#444;margin-top:2px}
+  #print-root .box{border-left:3px solid #1D4579;background:#f2f5fa;padding:6px 10px;margin:6px 0;white-space:pre-wrap;break-inside:avoid}
+  #print-root .box b{display:block;font-size:8.5px;text-transform:uppercase;letter-spacing:.8px;color:#1D4579;margin-bottom:2px}
+  #print-root .hi{font-weight:700}
+  #print-root .pf{margin-top:10px;font-size:8.5px;color:#666}
+  #print-root .chart text{fill:#333;font-size:11px}
+  #print-root .chart{width:100%;max-height:200px}
+  #print-root .lgd{font-size:9px;color:#333;margin:2px 0}
+  #print-root .lgd i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 10px;vertical-align:-1px}
+}
 </style>
 </head>
 <body>
 <div id="app"></div>
+<div id="print-root" aria-hidden="true"></div>
 <script>
 (function () {
 'use strict';
@@ -228,7 +261,7 @@ function addText(text, label) {
 }
 // Backup: alle Wochen + Zusammenführungen. Beim Einspielen gilt wie beim Import: neuerer Stand je Woche gewinnt.
 var BK_KEY = 'perform_auswertung_last_backup';
-function backupJson() { return JSON.stringify({ app: 'perform-auswertung-backup', v: 1, erstellt: new Date().toISOString(), entries: entries, alias: alias }); }
+function backupJson() { return JSON.stringify({ app: 'perform-auswertung-backup', v: 1, erstellt: new Date().toISOString(), entries: entries, alias: alias, wochen: weekOv }); }
 function restoreBackup(o, label) {
   if (!Array.isArray(o.entries)) { logLines.push(['no', label + ': Backup unvollständig – nichts übernommen']); return; }
   var add = 0, upd = 0, skip = 0;
@@ -240,6 +273,7 @@ function restoreBackup(o, label) {
   });
   if (isObj(o.alias)) Object.keys(o.alias).slice(0, 200).forEach(function (k) { var t = o.alias[k]; if (typeof t === 'string' && /^[kni]:/.test(k) && /^[kni]:/.test(t) && k.length < 120 && t.length < 120 && k !== t && !has(alias, k)) alias[k] = t; });
   lsSet(ALIAS_KEY, JSON.stringify(alias));
+  if (isObj(o.wochen)) { Object.keys(o.wochen).slice(0, 2000).forEach(function (k) { var n = o.wochen[k]; if (typeof n === 'number' && n >= 1 && n <= 52 && n === Math.floor(n) && k.length < 160 && !has(weekOv, k)) weekOv[k] = n; }); lsSet(WEEKS_KEY, JSON.stringify(weekOv)); }
   if (entries.length > LIM.entries) entries = entries.slice(-LIM.entries);
   save();
   logLines.push(['ok', label + ': Backup eingespielt – ' + add + ' neue, ' + upd + ' aktualisierte Wochen' + (skip ? ', ' + skip + ' übersprungen (schon in gleichem oder neuerem Stand da)' : '')]);
@@ -342,11 +376,31 @@ function commentsOf(list) {
   return out;
 }
 function commentCard(c, showWho) {
-  return h('div', { class: 'quote' }, h('b', { text: (showWho ? who(c.e) + ' · Woche ' + c.e.woche + ' · ' : '') + c.where }), c.text);
+  return h('div', { class: 'quote' }, h('b', { text: (showWho ? who(c.e) + ' · Woche ' + wk(c.e) + ' · ' : '') + c.where }), c.text);
 }
 var TAB_KEY = 'perform_auswertung_tab', selWeek = '';
 var exF = { q: '', load: 'all', rpe: 0, sort: 'rpeMax', dir: -1, open: {}, metric: '', cmp: {}, cmpMetric: 'e1', cmpIdx: true };
 function weekKey(e) { return e.planId + '|' + (e.id || e.exportiert); }
+// Woche korrigieren: Die Spieler-App übernimmt die Woche aus dem Plan. Stimmt sie dort nicht, hilft diese Korrektur (nur in diesem Browser, Datei bleibt unverändert).
+var WEEKS_KEY = 'perform_auswertung_weeks';
+function loadWeeks() {
+  var o = {}; try { var d = JSON.parse(lsGet(WEEKS_KEY, '{}') || '{}'); if (isObj(d)) Object.keys(d).slice(0, 2000).forEach(function (k) { var n = d[k]; if (typeof n === 'number' && n >= 1 && n <= 52 && n === Math.floor(n) && k.length < 160) o[k] = n; }); } catch (e) {}
+  return o;
+}
+var weekOv = loadWeeks();
+function wk(e) { var k = weekKey(e); return has(weekOv, k) ? weekOv[k] : e.woche; }
+function setWeek(e, n) { var k = weekKey(e); if (n == null || n === e.woche) delete weekOv[k]; else weekOv[k] = n; lsSet(WEEKS_KEY, JSON.stringify(weekOv)); }
+function titleWeek(e) { var m = /woche\s*(\d{1,2})/i.exec(e.titel || ''); var n = m ? parseInt(m[1], 10) : null; return n >= 1 && n <= 52 ? n : null; }
+// Hinweise: Titel nennt eine andere Woche als eingetragen, oder derselbe Spieler hat zwei Dateien mit gleicher Woche
+function weekIssues() {
+  var out = [], seen = {};
+  entries.forEach(function (e) {
+    var t = titleWeek(e); if (t != null && t !== wk(e)) out.push({ e: e, kind: 'title', to: t });
+    var g = groupKey(e) + '|' + wk(e); (seen[g] = seen[g] || []).push(e);
+  });
+  Object.keys(seen).forEach(function (g) { if (seen[g].length > 1 && !out.some(function (i) { return seen[g].indexOf(i.e) >= 0; })) out.push({ e: seen[g][0], kind: 'dup', n: seen[g].length }); });
+  return out;
+}
 
 /* ───────── Diagramme ───────── */
 function lineChart(labels, series, lo, hi, ticks) {
@@ -389,7 +443,7 @@ function viewWeek(list) {
   var sorted = list.slice().sort(function (a, b) { return a.exportiert < b.exportiert ? 1 : -1; });
   var cur = sorted.filter(function (e) { return weekKey(e) === selWeek; })[0] || sorted[0];
   var pick = h('select', { 'aria-label': 'Woche wählen', onchange: function () { selWeek = pick.value; render(); } },
-    sorted.map(function (e) { return h('option', { value: weekKey(e), text: who(e) + ' · Woche ' + e.woche + ' · ' + fmtD(e.exportiert), selected: e === cur ? true : null }); }));
+    sorted.map(function (e) { return h('option', { value: weekKey(e), text: who(e) + ' · Woche ' + wk(e) + ' · ' + fmtD(e.exportiert), selected: e === cur ? true : null }); }));
   var a = cur.antworten, b = a.beschwerden;
   var out = [h('h2', { text: 'Wochenbericht' }), h('div', { class: 'row' }, pick), h('div', { class: 'sub', style: 'margin-top:8px', text: (cur.titel || who(cur)) + ' · exportiert ' + fmtD(cur.exportiert) }),
     h('div', { class: 'tiles' },
@@ -447,7 +501,8 @@ function niceAxis(vals) {
 function exChart(v, multi) {
   if (multi) return h('div', { class: 'sub', text: 'Für den Verlauf einer Übung oben einen einzelnen Spieler wählen.' });
   var set = v.time ? METRICS.time : METRICS.reps, cur = set.filter(function (m) { return m[0] === exF.metric; })[0] || set[0];
-  var pts = v.occ.map(function (o) { return { l: 'W' + o.w, v: occStat(o)[cur[0]] }; });
+  var wc = {}; v.occ.forEach(function (o) { wc[o.w] = (wc[o.w] || 0) + 1; });
+  var pts = v.occ.map(function (o) { return { l: 'W' + o.w + (wc[o.w] > 1 ? ' ' + o.d : ''), v: occStat(o)[cur[0]] }; });
   var sel = h('select', { 'aria-label': 'Kennzahl für den Verlauf', onchange: function () { exF.metric = sel.value; render(); } }, set.map(function (m) { return h('option', { value: m[0], text: m[1], selected: m === cur ? true : null }); }));
   var ax = niceAxis(pts.map(function (q) { return q.v; }));
   var body = !ax || pts.filter(function (q) { return q.v != null; }).length < 2
@@ -506,7 +561,7 @@ function exAgg(list) {
   list.slice().sort(function (a, b) { return a.exportiert < b.exportiert ? -1 : 1; }).forEach(function (e) { e.sessions.forEach(function (se) { se.ex.forEach(function (x) {
     var k = x.name.toLowerCase(), v = m[k] || (m[k] = { key: k, name: x.name, sets: 0, reps: 0, kg: 0, rpe: [], rpeMax: null, max: null, load: false, time: '', weeks: {}, occ: [] });
     var un = unitOf(x), tm = un !== 'reps'; if (tm) v.time = un; v.weeks[e.planId] = 1;
-    v.occ.push({ p: who(e), w: e.woche, s: se.name, z: x.sets, un: un });
+    v.occ.push({ p: who(e), w: wk(e), d: fmtD(e.exportiert).slice(0, 6), s: se.name, z: x.sets, un: un });
     x.sets.forEach(function (z) {
       v.sets++; if (z.wdh != null) v.reps += z.wdh;
       if (z.rpe != null) { v.rpe.push(z.rpe); if (v.rpeMax == null || z.rpe > v.rpeMax) v.rpeMax = z.rpe; }
@@ -578,7 +633,7 @@ function viewTrend(list, sel, gs) {
   var out = [];
   // Verläufe
   if (sel) {
-    var labels = list.map(function (e) { return 'W' + e.woche + ' ' + fmtD(e.exportiert).slice(0, 6); });
+    var labels = list.map(function (e) { return 'W' + wk(e) + ' ' + fmtD(e.exportiert).slice(0, 6); });
     out.push(h('h2', { text: 'Verlauf' }), h('div', { class: 'charts' },
       h('div', { class: 'card' }, h('div', { class: 'ct' }, h('span', { class: 'lg' }, h('i', { style: 'background:#4B8EF0' }), 'Belastung (1–10)'), h('span', { class: 'lg' }, h('i', { style: 'background:#F5B041' }), 'Ø RPE')),
         lineChart(labels, [{ name: 'Belastung', color: '#4B8EF0', vals: list.map(function (e) { return e.antworten.belastung; }) }, { name: 'Ø RPE', color: '#F5B041', vals: list.map(avgRpe) }], 0, 10, [0, 2, 4, 6, 8, 10])),
@@ -596,7 +651,7 @@ function viewTrend(list, sel, gs) {
     var armed = false, del = h('button', { class: 'btn sm ghost danger', type: 'button', text: 'Entfernen', 'aria-label': 'Woche entfernen' });
     del.addEventListener('click', function () { if (!armed) { armed = true; del.textContent = 'Sicher?'; setTimeout(function () { armed = false; del.textContent = 'Entfernen'; }, 3000); return; } entries = entries.filter(function (x) { return x !== e; }); save(); render(); });
     var b = e.antworten.beschwerden;
-    tb.appendChild(h('tr', null, h('td', { text: who(e) }), h('td', { text: e.titel || '–' }), h('td', { class: 'n', text: String(e.woche) }), h('td', { class: 'n', text: fmtD(e.exportiert) }),
+    tb.appendChild(h('tr', null, h('td', { text: who(e) }), h('td', { text: e.titel || '–' }), h('td', { class: 'n' }, weekInput(e)), h('td', { class: 'n', text: fmtD(e.exportiert) }),
       h('td', { class: 'n', text: e.antworten.umfang || '–' }), h('td', { class: 'n', text: String(setCount(e)) }), h('td', { class: 'n', text: f1(avgRpe(e)) }),
       h('td', { class: 'n', text: e.antworten.belastung == null ? '–' : String(e.antworten.belastung) }), h('td', { class: 'n', text: e.antworten.schlaf == null ? '–' : String(e.antworten.schlaf) }),
       h('td', { class: b ? 'yes' : null, text: b == null ? '–' : b ? 'Ja' : 'Nein' }), h('td', { class: 'note', text: e.antworten.anmerkung || '' }), h('td', null, del)));
@@ -607,6 +662,152 @@ function viewTrend(list, sel, gs) {
   return out;
 }
 
+/* ───────── PDF (Druckansicht → „Als PDF sichern“) ───────── */
+var pdfO = { variant: 'spieler', scope: 'week', week: '', text: '' };
+function sortedByWeek(list) { return list.slice().sort(function (a, b) { return wk(a) - wk(b) || (a.exportiert < b.exportiert ? -1 : 1); }); }
+function exMap(e) { var m = {}; exAgg([e]).forEach(function (v) { if (v.sets) m[v.key] = v; }); return m; }
+function primary(v) { return v.time ? { x: v.repsAvg, u: ' ' + UNIT_LBL[v.time] } : v.load ? { x: v.max, u: ' kg' } : { x: v.repsAvg, u: ' Wdh' }; }
+function exText(v) {
+  if (v.time) return 'Ø ' + f1(v.repsAvg) + ' ' + UNIT_LBL[v.time];
+  if (v.load) return 'Max ' + num(v.max) + ' kg · Vol. ' + Math.round(v.kg).toLocaleString('de-DE') + ' kg';
+  return 'Ø ' + f1(v.repsAvg) + ' Wdh';
+}
+function dTxt(a, b, unit, pct) {
+  if (a == null || b == null) return '–';
+  var d = a - b; if (Math.abs(d) < 0.05) return '= gleich';
+  var t = (d > 0 ? '▲ +' : '▼ −') + num(Math.round(Math.abs(d) * 10) / 10) + unit;
+  if (pct && b) t += ' (' + (d > 0 ? '+' : '−') + Math.round(Math.abs(d) / b * 100) + ' %)';
+  return t;
+}
+function pHead(titel, name, meta) {
+  return h('div', { class: 'ph' }, h('div', { class: 'top' }, h('div', { class: 'lg' }, 'PERFORM', h('span', { text: '.' })), h('div', { class: 'mt', text: meta })), h('div', { class: 'mt', text: titel }), h('div', { class: 'nm', text: name }));
+}
+function kpiRow(e, prev, coach) {
+  var a = e.antworten, pa = prev ? prev.antworten : null;
+  function k(l, v, unit, pv, dec) { return h('div', { class: 'kpi' }, h('span', { text: l }), h('b', { text: v == null ? '–' : (dec ? f1(v) : String(v)) + (unit || '') }), prev ? h('i', { text: 'Vorwoche: ' + (pv == null ? '–' : (dec ? f1(pv) : String(pv)) + (unit || '')) }) : null); }
+  var items = [k('Einheiten', a.umfang || null, '', pa ? pa.umfang || null : null), k('Ø RPE', avgRpe(e), '', prev ? avgRpe(prev) : null, true), k('Sätze', setCount(e), '', prev ? setCount(prev) : null),
+    k('Belastung', a.belastung, '/10', pa ? pa.belastung : null), k('Schlaf & Erholung', a.schlaf, '/5', pa ? pa.schlaf : null)];
+  return h('div', { class: 'kpis' }, items);
+}
+function exCompareTable(cur, prev) {
+  var cm = exMap(cur), pm = prev ? exMap(prev) : {}, tb = h('tbody');
+  Object.keys(cm).forEach(function (k) {
+    var v = cm[k], p = pm[k], a = primary(v), b = p ? primary(p) : null;
+    tb.appendChild(h('tr', null, h('td', { text: v.name }), h('td', { text: exText(v) }), h('td', { class: 'n', text: f1(v.rpeAvg) }), h('td', { text: p ? exText(p) : '–' }), h('td', { text: b && p && !!p.time === !!v.time ? dTxt(a.x, b.x, a.u, false) : '–' })));
+  });
+  return h('table', null, h('thead', null, h('tr', null, ['Übung', 'Diese Woche', 'Ø RPE', 'Vorwoche', 'Veränderung'].map(function (t, i) { return h('th', { class: i === 2 ? 'n' : null, text: t }); }))), tb);
+}
+function sessionTables(e) {
+  var out = [];
+  e.sessions.forEach(function (se) {
+    if (!se.ex.length && !se.kommentar) return;
+    out.push(h('h3', { text: se.name || 'Einheit' }));
+    if (se.kommentar) out.push(h('div', { class: 'box' }, h('b', { text: 'Kommentar des Spielers' }), se.kommentar));
+    if (!se.ex.length) return;
+    var tb = h('tbody');
+    se.ex.forEach(function (x) {
+      var un = unitOf(x), pl = plannedSets(x);
+      tb.appendChild(h('tr', null, h('td', { text: x.name }), h('td', { text: vgText(x) || '–' }),
+        h('td', null, x.sets.map(function (z, i) { return h('span', { class: z.rpe != null && z.rpe >= 9 ? 'hi' : null, text: (i ? '  |  ' : '') + fmtSet(z, un) }); }), pl && x.sets.length < pl ? h('div', { text: '(' + x.sets.length + ' von ' + pl + ' Sätzen)' }) : null)));
+    });
+    out.push(h('table', null, h('thead', null, h('tr', null, ['Übung', 'Vorgabe', 'Ist (Wdh × Last @RPE · fett = RPE ≥ 9)'].map(function (t) { return h('th', { text: t }); }))), tb));
+  });
+  return out;
+}
+function weeksTable(arr, coach) {
+  var tb = h('tbody'); arr.forEach(function (e) {
+    var a = e.antworten, cells = [h('td', { text: 'W' + wk(e) }), h('td', { text: fmtD(e.exportiert) }), h('td', { class: 'n', text: a.umfang || '–' }), h('td', { class: 'n', text: f1(avgRpe(e)) }), h('td', { class: 'n', text: a.belastung == null ? '–' : a.belastung + '/10' }), h('td', { class: 'n', text: a.schlaf == null ? '–' : a.schlaf + '/5' })];
+    if (coach) cells.push(h('td', { text: a.beschwerden == null ? '–' : a.beschwerden ? 'Ja' : 'Nein' }));
+    tb.appendChild(h('tr', null, cells));
+  });
+  var th = ['Woche', 'Export', 'Einheiten', 'Ø RPE', 'Belastung', 'Schlaf']; if (coach) th.push('Beschwerden');
+  return h('table', null, h('thead', null, h('tr', null, th.map(function (t, i) { return h('th', { class: i >= 2 && i <= 5 ? 'n' : null, text: t }); }))), tb);
+}
+function progressTable(arr) {
+  var rows = exAgg(arr).filter(function (v) { return v.sets; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'de'); }), tb = h('tbody');
+  rows.forEach(function (v) {
+    var o = v.occ.map(function (q) { var st = occStat(q); return v.time ? st.wdh : v.load ? st.max : st.wdh; }).filter(function (x) { return x != null; });
+    var u = v.time ? ' ' + UNIT_LBL[v.time] : v.load ? ' kg' : ' Wdh', best = o.length ? Math.max.apply(null, o) : null;
+    tb.appendChild(h('tr', null, h('td', { text: v.name }), h('td', { class: 'n', text: String(v.nw) }), h('td', { text: o.length ? num(Math.round(o[0] * 10) / 10) + u : '–' }), h('td', { text: o.length ? num(Math.round(o[o.length - 1] * 10) / 10) + u : '–' }),
+      h('td', { text: o.length > 1 ? dTxt(o[o.length - 1], o[0], u, true) : '–' }), h('td', { text: best != null ? num(Math.round(best * 10) / 10) + u : '–' })));
+  });
+  return h('table', null, h('thead', null, h('tr', null, ['Übung', 'Wochen', 'Erste', 'Letzte', 'Veränderung', 'Bestwert'].map(function (t, i) { return h('th', { class: i === 1 ? 'n' : null, text: t }); }))), tb);
+}
+function buildReport(list, o) {
+  var coach = o.variant === 'coach', arr = sortedByWeek(list), last = arr[arr.length - 1], root = [];
+  var nm = (last.name || last.kuerzel || 'Spieler'), now = new Date();
+  var stand = pad(now.getDate()) + '.' + pad(now.getMonth() + 1) + '.' + now.getFullYear();
+  if (o.scope === 'week') {
+    var cur = arr.filter(function (e) { return weekKey(e) === o.week; })[0] || last, idx = arr.indexOf(cur), prev = idx > 0 ? arr[idx - 1] : null;
+    root.push(pHead(cur.titel || '', nm, (coach ? 'Coach-Auswertung' : 'Dein Wochenrückblick') + ' · Woche ' + wk(cur) + ' · ' + stand));
+    root.push(h('h3', { text: 'Überblick' + (prev ? ' (im Vergleich zu Woche ' + wk(prev) + ')' : '') }), kpiRow(cur, prev, coach));
+    if (coach) {
+      var b = cur.antworten.beschwerden; root.push(h('div', { class: 'box' }, h('b', { text: 'Beschwerden' }), b == null ? 'Keine Angabe' : b ? 'Ja' : 'Nein'));
+      if (cur.antworten.anmerkung) root.push(h('div', { class: 'box' }, h('b', { text: 'Anmerkung des Spielers zur Woche' }), cur.antworten.anmerkung));
+    }
+    if (!coach && o.text.trim()) root.push(h('div', { class: 'box' }, h('b', { text: 'Feedback von Justus' }), o.text.trim()));
+    root.push(h('h3', { text: 'Übungen' + (prev ? ' · Vergleich zur Vorwoche' : '') }), exCompareTable(cur, prev));
+    if (coach) {
+      var hi = []; allSets(cur).forEach(function (z) { if (z.rpe != null && z.rpe >= 9) hi.push(z); });
+      root.push(h('div', { class: 'pf', text: hi.length + ' Sätze mit RPE 9 oder höher in dieser Woche.' }));
+      root.push(h('h3', { text: 'Soll / Ist je Einheit' }), sessionTables(cur));
+      if (o.text.trim()) root.push(h('div', { class: 'box' }, h('b', { text: 'Coach-Notiz' }), o.text.trim()));
+    }
+  } else {
+    var from = arr[0], to = last;
+    root.push(pHead('', nm, (coach ? 'Coach-Auswertung' : 'Dein Verlauf') + ' · Woche ' + wk(from) + ' bis ' + wk(to) + ' · ' + stand));
+    root.push(h('h3', { text: 'Wochen im Überblick' }), weeksTable(arr, coach));
+    if (arr.length > 1) {
+      var labels = arr.map(function (e) { return 'W' + wk(e); });
+      root.push(h('h3', { text: 'Verlauf Belastung und Ø RPE' }), lineChart(labels, [{ name: 'Belastung', color: '#1D4579', vals: arr.map(function (e) { return e.antworten.belastung; }) }, { name: 'Ø RPE', color: '#C77700', vals: arr.map(avgRpe) }], 0, 10, [0, 2, 4, 6, 8, 10]),
+        h('div', { class: 'lgd' }, h('i', { style: 'background:#1D4579' }), 'Belastung (1–10)', h('i', { style: 'background:#C77700' }), 'Ø RPE'));
+    }
+    if (!coach && o.text.trim()) root.push(h('div', { class: 'box' }, h('b', { text: 'Feedback von Justus' }), o.text.trim()));
+    root.push(h('h3', { text: 'Übungen im Verlauf' }), progressTable(arr));
+    if (coach) {
+      var cs = commentsOf(arr).reverse();
+      if (cs.length) { root.push(h('h3', { text: 'Kommentare des Spielers' })); cs.forEach(function (c) { root.push(h('div', { class: 'box' }, h('b', { text: 'Woche ' + wk(c.e) + ' · ' + c.where }), c.text)); }); }
+      if (o.text.trim()) root.push(h('div', { class: 'box' }, h('b', { text: 'Coach-Notiz' }), o.text.trim()));
+    }
+  }
+  root.push(h('div', { class: 'pf', text: coach ? 'Intern. Enthält Gesundheitsangaben des Spielers (Beschwerden Ja/Nein, Kommentare). Nicht weitergeben.' : 'PERFORM. · Dein Training im Blick. Kein medizinischer Befund.' }));
+  return root;
+}
+function doPrint(list) {
+  var root = document.getElementById('print-root'); root.textContent = '';
+  buildReport(list, pdfO).forEach(function (n) { if (Array.isArray(n)) n.forEach(function (m) { root.appendChild(m); }); else root.appendChild(n); });
+  setTimeout(function () { window.print(); }, 50);
+}
+window.addEventListener('afterprint', function () { var r = document.getElementById('print-root'); if (r) r.textContent = ''; });
+function pdfCard(list, sel) {
+  var card = h('div', { class: 'card' }, h('b', { text: 'PDF erstellen' }));
+  if (!sel || !list.length) { card.appendChild(h('div', { class: 'sub', style: 'margin-top:6px', text: 'Dafür oben einen einzelnen Spieler wählen.' })); return card; }
+  var arr = sortedByWeek(list);
+  if (!arr.some(function (e) { return weekKey(e) === pdfO.week; })) pdfO.week = weekKey(arr[arr.length - 1]);
+  function opt(sel_, items, key) { var el = h('select', { onchange: function () { pdfO[key] = el.value; render(); } }, items.map(function (i) { return h('option', { value: i[0], text: i[1], selected: pdfO[key] === i[0] ? true : null }); })); el.setAttribute('aria-label', sel_); return el; }
+  var row = h('div', { class: 'row', style: 'margin-top:8px;flex-wrap:wrap' },
+    opt('Für wen', [['spieler', 'Für den Spieler'], ['coach', 'Für mich (Coach, intern)']], 'variant'),
+    opt('Umfang', [['week', 'Eine Woche + Vorwoche'], ['all', 'Gesamtverlauf']], 'scope'));
+  if (pdfO.scope === 'week') row.appendChild(opt('Woche', arr.map(function (e) { return [weekKey(e), 'Woche ' + wk(e) + ' · ' + fmtD(e.exportiert)]; }), 'week'));
+  var ta = h('textarea', { placeholder: pdfO.variant === 'coach' ? 'Coach-Notiz (optional, erscheint im PDF)' : 'Dein Feedback an den Spieler (optional, erscheint im PDF)', 'aria-label': 'Text im PDF', maxlength: 800, style: 'margin-top:8px;min-height:70px', oninput: function () { pdfO.text = ta.value; } }); ta.value = pdfO.text;
+  card.appendChild(row); card.appendChild(ta);
+  card.appendChild(h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'btn pri', type: 'button', text: 'PDF erstellen / Drucken', onclick: function () { doPrint(list); } })));
+  card.appendChild(h('div', { class: 'sub', style: 'margin-top:8px', text: 'Es öffnet sich der Druckdialog. Dort „Als PDF sichern“ bzw. „PDF speichern“ wählen. ' + (pdfO.variant === 'spieler' ? 'Das Spieler-PDF enthält keine Beschwerden-Angaben.' : 'Das Coach-PDF enthält Gesundheitsangaben und ist nur für dich.') }));
+  return card;
+}
+function weekInput(e) {
+  var inp = h('input', { type: 'number', min: '1', max: '52', step: '1', value: String(wk(e)), 'aria-label': 'Woche korrigieren für ' + who(e) + ', exportiert ' + fmtD(e.exportiert), style: 'width:56px;min-height:32px;text-align:right' + (wk(e) !== e.woche ? ';border-color:var(--acc)' : '') });
+  inp.addEventListener('change', function () { var n = parseInt(inp.value, 10); if (!(n >= 1 && n <= 52)) { inp.value = String(wk(e)); return; } setWeek(e, n); render(); });
+  return inp;
+}
+function issueBanners() {
+  return weekIssues().map(function (i) {
+    var e = i.e;
+    if (i.kind === 'title') return h('div', { class: 'banner', role: 'status' }, h('div', { text: who(e) + ' · exportiert ' + fmtD(e.exportiert) + ': Der Titel „' + e.titel + '“ nennt Woche ' + i.to + ', in der Datei steht Woche ' + wk(e) + '. Das kommt aus dem Plan im Builder (Feld „Woche“). Die Diagramme zeigen sonst zwei Mal dieselbe Woche.' }),
+      h('button', { class: 'btn sm pri', type: 'button', style: 'margin-top:8px', text: 'Auf Woche ' + i.to + ' setzen', onclick: function () { setWeek(e, i.to); render(); } }));
+    return h('div', { class: 'banner', role: 'status', text: i.n + ' Dateien von ' + who(e) + ' haben dieselbe Woche (' + wk(e) + '). Prüfe die Woche im Tab „Verlauf & Wochen“ (Spalte „Woche“ ist dort änderbar) oder ob es zwei verschiedene Spieler sind.' });
+  });
+}
 function render() {
   var app = document.getElementById('app'); app.textContent = '';
   var out = [h('div', { class: 'logo' }, 'PERFORM', h('span', { text: '.' }), h('small', { text: 'AUSWERTUNG' })),
@@ -615,6 +816,7 @@ function render() {
   if (brokenStore) out.push(h('div', { class: 'banner red', role: 'alert', text: 'Der gespeicherte Stand war beschädigt und wurde unter „perform_auswertung_v1:defekt“ gesichert. Bitte Dateien neu importieren.' }));
   var lbT = parseInt(lsGet(BK_KEY, '0'), 10) || 0;
   if (entries.length && (!lbT || Date.now() - lbT > 7 * 86400000)) out.push(h('div', { class: 'banner', text: lbT ? 'Letztes Backup ist über 7 Tage her. Unten „Backup“ ausführen.' : 'Noch kein Backup gemacht. Unten „Backup“ ausführen.' }));
+  out.push(issueBanners());
   if (!storageOK) out.push(h('div', { class: 'banner red', role: 'alert', text: 'Speichern im Browser nicht möglich. Importierte Daten gehen beim Schließen verloren.' }));
 
   // Import
@@ -654,6 +856,7 @@ function render() {
   out.push(h('div', { class: 'tabs', role: 'tablist' }, TABS.map(function (t) { return h('button', { class: 'tabbtn' + (t[0] === tab ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': t[0] === tab ? 'true' : 'false', text: t[1], onclick: function () { lsSet(TAB_KEY, t[0]); render(); } }); })));
   out.push(tab === 'woche' ? viewWeek(list) : tab === 'uebungen' ? viewEx(list) : viewTrend(list, sel, gs));
 
+  out.push(pdfCard(list, sel));
   out.push(backupCard());
   var armedAll = false, clr = h('button', { class: 'btn ghost danger', type: 'button', text: 'Alle importierten Daten löschen' });
   clr.addEventListener('click', function () { if (!armedAll) { armedAll = true; clr.textContent = 'Nochmal tippen: ' + entries.length + ' Wochen werden gelöscht'; return; } entries = []; logLines = []; save(); render(); });

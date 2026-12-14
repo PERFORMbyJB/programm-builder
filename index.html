@@ -1650,6 +1650,12 @@ async function updatePlayerLink() {
   if (n <= PLAYER_LINK_WARN) { info.textContent = n + ' Zeichen · ' + sess + ' · passt in Mail und Messenger.'; info.className = 'backup-info'; }
   else if (n <= PLAYER_LINK_MAX) { info.textContent = n + ' Zeichen · ' + sess + ' · lang: in Messengern okay, manche Mail-Programme kürzen lange Links. Im Zweifel „Plan als Text“ oder „Als Datei“ senden.'; info.className = 'backup-info warn'; }
   else { info.textContent = n + ' Zeichen · zu lang für einen Link. Bitte „Als Datei“ senden.'; info.className = 'backup-info err'; }
+  // Hinweise, die die Auswertung später sonst durcheinanderbringen
+  const hints = [];
+  const tm = /woche\s*(\d{1,2})/i.exec(title);
+  if (tm && parseInt(tm[1], 10) !== week) hints.push('Achtung: Im Titel steht „Woche ' + tm[1] + '“, das Feld „Woche“ steht auf ' + week + '. Die Auswertung nutzt das Feld.');
+  if (!ref) hints.push('Kein Kürzel: Die Auswertung ordnet dann nach dem Namen, den der Spieler eintippt. Ein festes Kürzel pro Spieler (in jeder Woche gleich) verhindert doppelte Spieler.');
+  if (hints.length && info.className !== 'backup-info err') { info.textContent += ' ⚠ ' + hints.join(' ⚠ '); info.className = 'backup-info warn'; }
 }
 function copyText(text, okMsg) {
   const done = () => { const i = document.getElementById('pl-info'); i.textContent = okMsg; i.className = 'backup-info'; };
