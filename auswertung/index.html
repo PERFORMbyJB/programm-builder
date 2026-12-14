@@ -127,8 +127,14 @@ tr.xd td{background:var(--card2);font-size:12.5px}
   #print-root .box b{display:block;font-size:8.5px;text-transform:uppercase;letter-spacing:.8px;color:#1D4579;margin-bottom:2px}
   #print-root .hi{font-weight:700}
   #print-root .pf{margin-top:10px;font-size:8.5px;color:#666}
-  #print-root .chart text{fill:#333;font-size:11px}
+  #print-root .chart text{font-size:11px}
   #print-root .chart{width:100%;max-height:200px}
+  #print-root .exg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #print-root .exc{border:1px solid #bbb;border-radius:6px;padding:6px 8px;break-inside:avoid}
+  #print-root .exc b{font-size:11px}
+  #print-root .exc .ft{font-size:9px;color:#333;margin-top:2px}
+  #print-root .exc .ct{font-size:9px;font-weight:600;color:#333;gap:10px;margin:2px 0 0}
+  #print-root .exc .tg{font-size:8px;font-weight:700;border:1px solid #888;border-radius:4px;padding:0 4px;margin-left:6px}
   #print-root .lgd{font-size:9px;color:#333;margin:2px 0}
   #print-root .lgd i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 10px;vertical-align:-1px}
 }
@@ -242,7 +248,7 @@ function load() {
   return [];
 }
 var brokenStore = false, entries = load(), storageOK = true, logLines = [];
-function save() { storageOK = lsSet(KEY, JSON.stringify({ v: 1, entries: entries })); }
+function save() { storageOK = lsSet(KEY, JSON.stringify({ v: 1, entries: entries })); _view = null; }
 
 function addText(text, label) {
   var o;
@@ -261,7 +267,7 @@ function addText(text, label) {
 }
 // Backup: alle Wochen + Zusammenführungen. Beim Einspielen gilt wie beim Import: neuerer Stand je Woche gewinnt.
 var BK_KEY = 'perform_auswertung_last_backup';
-function backupJson() { return JSON.stringify({ app: 'perform-auswertung-backup', v: 1, erstellt: new Date().toISOString(), entries: entries, alias: alias, wochen: weekOv }); }
+function backupJson() { return JSON.stringify({ app: 'perform-auswertung-backup', v: 1, erstellt: new Date().toISOString(), entries: entries, alias: alias, wochen: weekOv, anpassungen: adj, umrechnung: conv }); }
 function restoreBackup(o, label) {
   if (!Array.isArray(o.entries)) { logLines.push(['no', label + ': Backup unvollständig – nichts übernommen']); return; }
   var add = 0, upd = 0, skip = 0;
@@ -274,6 +280,8 @@ function restoreBackup(o, label) {
   if (isObj(o.alias)) Object.keys(o.alias).slice(0, 200).forEach(function (k) { var t = o.alias[k]; if (typeof t === 'string' && /^[kni]:/.test(k) && /^[kni]:/.test(t) && k.length < 120 && t.length < 120 && k !== t && !has(alias, k)) alias[k] = t; });
   lsSet(ALIAS_KEY, JSON.stringify(alias));
   if (isObj(o.wochen)) { Object.keys(o.wochen).slice(0, 2000).forEach(function (k) { var n = o.wochen[k]; if (typeof n === 'number' && n >= 1 && n <= 52 && n === Math.floor(n) && k.length < 160 && !has(weekOv, k)) weekOv[k] = n; }); lsSet(WEEKS_KEY, JSON.stringify(weekOv)); }
+  if (isObj(o.umrechnung)) { Object.keys(o.umrechnung).slice(0, 2000).forEach(function (k) { if (k.length < 240 && k !== '__proto__' && o.umrechnung[k] === LBS && !has(conv, k)) conv[k] = LBS; }); lsSet(CONV_KEY, JSON.stringify(conv)); }
+  if (isObj(o.anpassungen)) { var keep = adj; adj = {}; lsSet(ADJ_KEY, JSON.stringify(o.anpassungen)); var inc = loadAdj(); adj = keep; Object.keys(inc).forEach(function (k) { if (!has(adj, k)) adj[k] = inc[k]; }); lsSet(ADJ_KEY, JSON.stringify(adj)); }
   if (entries.length > LIM.entries) entries = entries.slice(-LIM.entries);
   save();
   logLines.push(['ok', label + ': Backup eingespielt – ' + add + ' neue, ' + upd + ' aktualisierte Wochen' + (skip ? ', ' + skip + ' übersprungen (schon in gleichem oder neuerem Stand da)' : '')]);
@@ -331,9 +339,9 @@ function groupKey(e) { return resolveKey(rawKey(e)); }
 function mergeInto(from, to) {
   from = resolveKey(from); to = resolveKey(to); if (from === to) return;
   Object.keys(alias).forEach(function (k) { if (alias[k] === from) alias[k] = to; });
-  alias[from] = to; lsSet(ALIAS_KEY, JSON.stringify(alias));
+  alias[from] = to; lsSet(ALIAS_KEY, JSON.stringify(alias)); if (typeof inval === 'function') inval();
 }
-function unmerge(from) { delete alias[from]; lsSet(ALIAS_KEY, JSON.stringify(alias)); }
+function unmerge(from) { delete alias[from]; lsSet(ALIAS_KEY, JSON.stringify(alias)); if (typeof inval === 'function') inval(); }
 function groups() {
   var g = {}; entries.forEach(function (e) { var k = groupKey(e), own = rawKey(e) === k; if (!g[k]) g[k] = { key: k, label: who(e), n: 0, own: own }; else if (own && !g[k].own) { g[k].label = who(e); g[k].own = true; } g[k].n++; });
   return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return a.label.localeCompare(b.label, 'de'); });
@@ -365,7 +373,7 @@ function fmtSet(z, un) {
   var t = z.wdh != null ? num(z.wdh) + (time ? ' ' + UNIT_LBL[un] : '') : '–';
   if (!time && z.last != null && z.last > 0) t += ' × ' + num(z.last) + ' kg';
   if (z.rpe != null) t += ' @' + num(z.rpe);
-  return t;
+  return z.adj ? t + ' *' : t;
 }
 function commentsOf(list) {
   var out = [];
@@ -379,7 +387,7 @@ function commentCard(c, showWho) {
   return h('div', { class: 'quote' }, h('b', { text: (showWho ? who(c.e) + ' · Woche ' + wk(c.e) + ' · ' : '') + c.where }), c.text);
 }
 var TAB_KEY = 'perform_auswertung_tab', selWeek = '';
-var exF = { q: '', load: 'all', rpe: 0, sort: 'rpeMax', dir: -1, open: {}, metric: '', cmp: {}, cmpMetric: 'e1', cmpIdx: true };
+var exF = { q: '', load: 'all', rpe: 0, sort: 'rpeMax', dir: -1, open: {}, edit: {}, metric: '', cmp: {}, cmpMetric: 'e1', cmpIdx: true };
 function weekKey(e) { return e.planId + '|' + (e.id || e.exportiert); }
 // Woche korrigieren: Die Spieler-App übernimmt die Woche aus dem Plan. Stimmt sie dort nicht, hilft diese Korrektur (nur in diesem Browser, Datei bleibt unverändert).
 var WEEKS_KEY = 'perform_auswertung_weeks';
@@ -475,6 +483,67 @@ function viewWeek(list) {
   return out;
 }
 
+/* Ein Koordinatensystem je Übung: jeder Satz ein Punkt, Last / Wdh / RPE in drei Farben */
+var COL_SCREEN = { kg: '#4B8EF0', wdh: '#4ADE80', rpe: '#F5B041' }, COL_PRINT = { kg: '#1D4579', wdh: '#2E8B57', rpe: '#D9822B' };
+function ceilTo(x, st) { return Math.ceil(x / st - 1e-9) * st; }
+function setSeries(v) {
+  var wc = {}; v.occ.forEach(function (o) { wc[o.w] = (wc[o.w] || 0) + 1; });
+  var pts = [], x = 0, groups = [];
+  v.occ.forEach(function (o) {
+    if (!o.z.length) return;
+    var g = { x0: x, lab: 'W' + o.w + (wc[o.w] > 1 ? ' ' + String(o.s || o.d).split(' - ')[0].slice(0, 9) : '') };
+    o.z.forEach(function (z) { pts.push({ x: x++, kg: o.un === 'reps' && z.last != null && z.last > 0 ? z.last : null, wdh: z.wdh, rpe: z.rpe }); });
+    g.x1 = x - 1; groups.push(g); x += 0.8;
+  });
+  return { pts: pts, groups: groups, x1: Math.max(x - 0.8, 1) };
+}
+function setChart(v, col) {
+  var d = setSeries(v); if (!d.pts.length) return null;
+  var useKg = d.pts.some(function (q) { return q.kg != null; }), unit = v.time ? UNIT_LBL[v.time] : 'Wdh';
+  var W = 520, H = 210, L = 38, R = 38, T = 16, B = 30, pw = W - L - R, ph = H - T - B;
+  var svg = s('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'chart', role: 'img', 'aria-label': 'Verlauf ' + v.name });
+  function X(i) { return L + (d.x1 > 0 ? i / d.x1 * pw : pw / 2); }
+  var lv = [], rv = [];
+  d.pts.forEach(function (q) { if (useKg) { if (q.kg != null) lv.push(q.kg); if (q.wdh != null) rv.push(q.wdh); } else if (q.wdh != null) lv.push(q.wdh); if (q.rpe != null) rv.push(q.rpe); });
+  var la = useKg ? niceAxis(lv) : niceAxis(lv.concat([0]));
+  if (!la) la = { lo: 0, hi: 10, ticks: [0, 2.5, 5, 7.5, 10] };
+  var rHi = useKg ? Math.max(10, ceilTo(Math.max.apply(null, rv.concat([0])), 5)) : 10, rStep = rHi / 5;
+  function YL(q) { return T + ph - (q - la.lo) / (la.hi - la.lo) * ph; }
+  function YR(q) { return T + ph - q / rHi * ph; }
+  la.ticks.forEach(function (t) {
+    svg.appendChild(s('line', { x1: L, x2: W - R, y1: YL(t), y2: YL(t), stroke: '#3D4F73', 'stroke-opacity': '.45' }));
+    svg.appendChild(s('text', { x: L - 5, y: YL(t) + 3.5, 'text-anchor': 'end', fill: useKg ? col.kg : col.wdh }, num(t)));
+  });
+  for (var k = 0; k <= 5; k++) svg.appendChild(s('text', { x: W - R + 5, y: YR(k * rStep) + 3.5, 'text-anchor': 'start' }, String(Math.round(k * rStep * 10) / 10)));
+  svg.appendChild(s('text', { x: L - 5, y: 9, 'text-anchor': 'end', 'font-weight': '700' }, useKg ? 'kg' : unit));
+  svg.appendChild(s('text', { x: W - 2, y: 9, 'text-anchor': 'end', 'font-weight': '700' }, useKg ? 'Wdh / RPE' : 'RPE'));
+  var step = Math.max(1, Math.ceil(d.groups.length / 8));
+  d.groups.forEach(function (g, gi) {
+    if (gi > 0) { var sx = X(g.x0 - 0.4); svg.appendChild(s('line', { x1: sx, x2: sx, y1: T, y2: T + ph, stroke: '#7A8AA8', 'stroke-opacity': '.5', 'stroke-dasharray': '3 3' })); }
+    if (gi % step === 0 || gi === d.groups.length - 1) svg.appendChild(s('text', { x: X((g.x0 + g.x1) / 2), y: H - 10, 'text-anchor': 'middle' }, g.lab));
+  });
+  function line(key, Y, color, shape) {
+    var seg = [], cur = [];
+    d.pts.forEach(function (q) { var val = q[key]; if (val == null) { if (cur.length) seg.push(cur); cur = []; } else cur.push(q); }); if (cur.length) seg.push(cur);
+    seg.forEach(function (sg) { if (sg.length > 1) svg.appendChild(s('polyline', { fill: 'none', stroke: color, 'stroke-width': '2', 'stroke-linejoin': 'round', points: sg.map(function (q) { return X(q.x).toFixed(1) + ',' + Y(q[key]).toFixed(1); }).join(' ') })); });
+    d.pts.forEach(function (q) {
+      if (q[key] == null) return; var cx = X(q.x), cy = Y(q[key]), m;
+      if (shape === 'sq') m = s('rect', { x: cx - 3.4, y: cy - 3.4, width: 6.8, height: 6.8, fill: color });
+      else if (shape === 'tr') m = s('polygon', { points: [cx, cy - 4.4, cx - 4, cy + 3, cx + 4, cy + 3].join(','), fill: color });
+      else m = s('circle', { cx: cx, cy: cy, r: 3.6, fill: color });
+      m.appendChild(s('title', {}, key + ': ' + num(q[key]))); svg.appendChild(m);
+    });
+  }
+  if (useKg) line('kg', YL, col.kg, 'ci'); else line('wdh', YL, col.wdh, 'sq');
+  if (useKg) line('wdh', YR, col.wdh, 'sq');
+  line('rpe', YR, col.rpe, 'tr');
+  return { svg: svg, useKg: useKg, unit: unit };
+}
+function setLegend(c, col, cls) {
+  function it(color, shape, t) { return h('span', { class: 'lg' }, h('i', { style: 'background:' + color + ';height:9px;width:' + (shape === 'tr' ? '10' : '9') + 'px;' + (shape === 'sq' ? 'border-radius:2px' : shape === 'tr' ? 'border-radius:0;clip-path:polygon(50% 0,0 100%,100% 100%)' : 'border-radius:50%') }), t); }
+  return h('div', { class: cls || 'ct' }, c.useKg ? [it(col.kg, 'ci', 'Last (kg)'), it(col.wdh, 'sq', 'Wdh'), it(col.rpe, 'tr', 'RPE')] : [it(col.wdh, 'sq', c.unit), it(col.rpe, 'tr', 'RPE')]);
+}
+
 /* Verlauf je Übung: ein Punkt pro Einheit, chronologisch */
 var METRICS = {
   reps: [['max', 'Max. Last (kg)', 'kg'], ['e1', 'Geschätztes 1RM (kg)', 'kg'], ['vol', 'Volumen (kg)', 'kg'], ['wdh', 'Ø Wdh pro Satz', ''], ['rpe', 'Ø RPE', '']],
@@ -497,6 +566,44 @@ function niceAxis(vals) {
   var lo = Math.max(0, Math.floor((mn - span * .15) / st) * st), hi = lo + st * 4; while (hi < mx + span * .05) hi += st;
   var t = []; for (var x = lo; x <= hi + st / 1e6; x += st) t.push(Math.round(x * 100) / 100);
   return { lo: lo, hi: hi, ticks: t };
+}
+function exSetBlock(v, multi) {
+  var c = setChart(v, COL_SCREEN); if (!c) return null;
+  return h('div', { class: 'card', style: 'margin:6px 0;max-width:620px' }, h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', { text: 'Sätze im Verlauf' }),
+    multi ? null : h('button', { class: 'btn sm', type: 'button', text: exF.edit[v.key] ? 'Anpassen ausblenden' : 'Werte anpassen', onclick: function () { exF.edit[v.key] = !exF.edit[v.key]; render(); } })), setLegend(c, COL_SCREEN, 'ct'), c.svg,
+    multi ? h('div', { class: 'sub', text: 'Zum Anpassen von Werten oben einen einzelnen Spieler wählen.' }) : null);
+}
+function numOrNull(t, f) {
+  t = String(t).replace(',', '.').trim(); if (t === '') return null;
+  if (!/^\d+(\.\d+)?$/.test(t)) return undefined; var n = Number(t); return isFinite(n) && n >= ADJ_LIM[f][0] && n <= ADJ_LIM[f][1] ? n : undefined;
+}
+function editPanel(v, gk) {
+  var box = h('div', { class: 'card', style: 'margin:6px 0' }, h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', { text: 'Werte anpassen' }),
+    h('button', { class: 'btn sm ghost', type: 'button', text: 'Schließen', onclick: function () { exF.edit[v.key] = false; render(); } })));
+  var raws = groupRaws(gk);
+  if (!v.time) {
+    var on = raws.length > 0 && raws.every(function (r) { return has(conv, convKey(r, v.name)); });
+    box.appendChild(h('div', { class: 'row', style: 'margin-top:8px;flex-wrap:wrap' },
+      h('button', { class: 'btn sm' + (on ? '' : ' pri'), type: 'button', text: on ? 'Umrechnung lbs → kg zurücknehmen' : 'Last von lbs in kg umrechnen', onclick: function () { raws.forEach(function (r) { if (on) delete conv[convKey(r, v.name)]; else conv[convKey(r, v.name)] = LBS; }); saveConv(); render(); } })));
+    box.appendChild(h('div', { class: 'sub', style: 'margin-top:6px', text: on ? 'Aktiv: alle Last-Werte dieser Übung bei diesem Spieler werden mit 0,4536 multipliziert und auf 0,1 kg gerundet, auch in künftig importierten Wochen. Gibt der Spieler später in kg ein, die Umrechnung hier zurücknehmen.' : 'Gilt für alle Wochen dieser Übung bei diesem Spieler (auch künftige Importe – Achtung, wenn er später in kg eintippt), Last × 0,4536, gerundet auf 0,1 kg.' }));
+  }
+  v.occ.forEach(function (o) {
+    var head = h('div', { class: 'row', style: 'justify-content:space-between;margin-top:10px' }, h('b', { text: 'W' + o.w + ' · ' + (o.s || 'Einheit') + ' · ' + o.d }),
+      h('button', { class: 'btn sm ghost', type: 'button', text: 'Einzelkorrekturen zurücksetzen', onclick: function () { clearAdj(o.src); render(); } }));
+    box.appendChild(head);
+    var tb = h('tbody'), un = o.un;
+    o.z.forEach(function (z, i) {
+      function f(key, label) {
+        var inp = h('input', { type: 'text', inputmode: 'decimal', value: z[key] == null ? '' : String(z[key]).replace('.', ','), 'aria-label': label + ' Satz ' + (i + 1), style: 'width:70px;min-height:34px;text-align:right' + (z.adj ? ';border-color:var(--acc)' : '') });
+        inp.addEventListener('change', function () { var n = numOrNull(inp.value, key); if (n === undefined) { inp.value = z[key] == null ? '' : String(z[key]).replace('.', ','); return; } setAdj(o.src, i, key, n); render(); });
+        return h('td', { class: 'n' }, inp);
+      }
+      tb.appendChild(h('tr', null, h('td', { text: 'Satz ' + (i + 1) }), f('wdh', un === 'reps' ? 'Wdh' : UNIT_LBL[un]), un === 'reps' ? f('last', 'Last (kg)') : h('td'), f('rpe', 'RPE')));
+    });
+    box.appendChild(h('div', { class: 'tw', style: 'margin-top:4px' }, h('table', { class: 'st' }, h('thead', null, h('tr', null, ['', un === 'reps' ? 'Wdh' : UNIT_LBL[un], un === 'reps' ? 'Last (kg)' : '', 'RPE'].map(function (t, j) { return h('th', { class: j ? 'n' : null, text: t }); }))), tb)));
+  });
+  box.appendChild(h('div', { class: 'sub', style: 'margin-top:8px', text: 'Änderungen gelten nur hier im Browser. Die Originaldatei bleibt unverändert. Angepasste Sätze sind blau umrandet und mit * markiert. Leeres Feld = kein Wert. Alles steckt im Backup.' }));
+  return box;
 }
 function exChart(v, multi) {
   if (multi) return h('div', { class: 'sub', text: 'Für den Verlauf einer Übung oben einen einzelnen Spieler wählen.' });
@@ -558,10 +665,10 @@ function cmpCard(all, multi) {
 /* Tab 2: Übungen über alle ausgewählten Wochen, filter- und sortierbar */
 function exAgg(list) {
   var m = {};
-  list.slice().sort(function (a, b) { return a.exportiert < b.exportiert ? -1 : 1; }).forEach(function (e) { e.sessions.forEach(function (se) { se.ex.forEach(function (x) {
+  list.slice().sort(function (a, b) { return a.exportiert < b.exportiert ? -1 : 1; }).forEach(function (e) { e.sessions.forEach(function (se, si) { se.ex.forEach(function (x, xi) {
     var k = 'x:' + x.name.toLowerCase(), v = m[k] || (m[k] = { key: k, name: x.name, sets: 0, reps: 0, kg: 0, rpe: [], rpeMax: null, max: null, load: false, time: '', weeks: {}, occ: [] });
     var un = unitOf(x), tm = un !== 'reps'; if (tm) v.time = un; v.weeks['p:' + e.planId] = 1;
-    v.occ.push({ p: who(e), w: wk(e), d: fmtD(e.exportiert).slice(0, 6), s: se.name, z: x.sets, un: un });
+    v.occ.push({ p: who(e), w: wk(e), d: fmtD(e.exportiert).slice(0, 6), s: se.name, z: x.sets, un: un, src: { e: e._src || e, si: si, xi: xi } });
     x.sets.forEach(function (z) {
       v.sets++; if (z.wdh != null) v.reps += z.wdh;
       if (z.rpe != null) { v.rpe.push(z.rpe); if (v.rpeMax == null || z.rpe > v.rpeMax) v.rpeMax = z.rpe; }
@@ -600,7 +707,7 @@ function viewEx(list) {
         h('td', { class: 'n', text: String(v.nw) }), h('td', { class: 'n', text: String(v.sets) }), h('td', { class: 'n', text: v.repsAvg == null ? '–' : f1(v.repsAvg) + (v.time ? ' ' + UNIT_LBL[v.time] : '') }),
         h('td', { class: 'n', text: v.kg > 0 ? Math.round(v.kg).toLocaleString('de-DE') + ' kg' : '–' }), h('td', { class: 'n', text: v.max == null || v.time ? '–' : num(v.max) + ' kg' }),
         h('td', { class: 'n', text: f1(v.rpeAvg) }), h('td', { class: 'n' + (v.rpeMax != null && v.rpeMax >= 9 ? ' yes' : ''), text: v.rpeMax == null ? '–' : num(v.rpeMax) })));
-      if (open) tbody.appendChild(h('tr', { class: 'xd' }, h('td', { colspan: '8' }, exChart(v, multi), v.occ.map(function (o) {
+      if (open) tbody.appendChild(h('tr', { class: 'xd' }, h('td', { colspan: '8' }, exSetBlock(v, multi), exF.edit[v.key] && !multi ? editPanel(v, groupKey(list[0])) : null, exChart(v, multi), v.occ.map(function (o) {
         return h('div', { class: 'oc' }, h('b', { text: (multi ? o.p + ' · ' : '') + 'W' + o.w + ' · ' + (o.s || 'Einheit') + ': ' }), o.z.map(function (z) { return fmtSet(z, o.un); }).join('  |  '));
       }))));
     });
@@ -649,7 +756,7 @@ function viewTrend(list, sel, gs) {
   var tb = h('tbody');
   list.slice().reverse().forEach(function (e) {
     var armed = false, del = h('button', { class: 'btn sm ghost danger', type: 'button', text: 'Entfernen', 'aria-label': 'Woche entfernen' });
-    del.addEventListener('click', function () { if (!armed) { armed = true; del.textContent = 'Sicher?'; setTimeout(function () { armed = false; del.textContent = 'Entfernen'; }, 3000); return; } entries = entries.filter(function (x) { return x !== e; }); save(); render(); });
+    del.addEventListener('click', function () { if (!armed) { armed = true; del.textContent = 'Sicher?'; setTimeout(function () { armed = false; del.textContent = 'Entfernen'; }, 3000); return; } var src = e._src || e; entries = entries.filter(function (x) { return x !== src; }); dropWeekAdj(src); save(); render(); });
     var b = e.antworten.beschwerden;
     tb.appendChild(h('tr', null, h('td', { text: who(e) }), h('td', { text: e.titel || '–' }), h('td', { class: 'n' }, weekInput(e)), h('td', { class: 'n', text: fmtD(e.exportiert) }),
       h('td', { class: 'n', text: e.antworten.umfang || '–' }), h('td', { class: 'n', text: String(setCount(e)) }), h('td', { class: 'n', text: f1(avgRpe(e)) }),
@@ -661,6 +768,54 @@ function viewTrend(list, sel, gs) {
 
   return out;
 }
+
+/* ───────── Werte anpassen (z. B. lbs statt kg) ─────────
+   Die importierten Dateien bleiben unverändert. Umrechnung und Einzelkorrekturen liegen getrennt im Browser
+   und werden beim Lesen darübergelegt: Original → Umrechnung (je Spieler und Übung) → Einzelkorrektur (je Satz). */
+var ADJ_KEY = 'perform_auswertung_adj', CONV_KEY = 'perform_auswertung_conv', LBS = 0.45359237;
+var ADJ_LIM = { wdh: [0, 9999], last: [0, 9999], rpe: [0, 10] };
+function loadAdj() {
+  var o = {}; try { var d = JSON.parse(lsGet(ADJ_KEY, '{}') || '{}'); if (isObj(d)) Object.keys(d).slice(0, 5000).forEach(function (k) {
+    var a = d[k]; if (!isObj(a) || k.length > 260 || k === '__proto__') return; var out = {};
+    Object.keys(a).slice(0, 40).forEach(function (i) { if (!/^\d{1,2}$/.test(i) || !isObj(a[i])) return; var q = {};
+      ['wdh', 'last', 'rpe'].forEach(function (f) { if (has(a[i], f)) { var v = a[i][f]; if (v === null) q[f] = null; else if (numIn(v, ADJ_LIM[f][0], ADJ_LIM[f][1]) != null) q[f] = v; } });
+      if (Object.keys(q).length) out[i] = q; });
+    if (Object.keys(out).length) o[k] = out; }); } catch (e) {}
+  return o;
+}
+function loadConv() {
+  var o = {}; try { var d = JSON.parse(lsGet(CONV_KEY, '{}') || '{}'); if (isObj(d)) Object.keys(d).slice(0, 2000).forEach(function (k) { if (k.length < 240 && k !== '__proto__' && d[k] === LBS) o[k] = LBS; }); } catch (e) {}
+  return o;
+}
+var adj = loadAdj(), conv = loadConv(), _view = null;
+function inval() { _view = null; }
+function saveAdj() { lsSet(ADJ_KEY, JSON.stringify(adj)); inval(); }
+function saveConv() { lsSet(CONV_KEY, JSON.stringify(conv)); inval(); }
+function adjId(e, si, xi) { var x = e.sessions[si] && e.sessions[si].ex[xi]; return weekKey(e) + '|' + si + '|' + xi + '|' + String(x ? x.name : '').toLowerCase().slice(0, 40); }
+function adjKey(src) { return adjId(src.e, src.si, src.xi); }
+function dropWeekAdj(e) { var pre = weekKey(e) + '|'; Object.keys(adj).forEach(function (k) { if (k.indexOf(pre) === 0) delete adj[k]; }); saveAdj(); }
+function setAdj(src, i, f, val) {
+  var k = adjKey(src), a = has(adj, k) ? adj[k] : (adj[k] = {}), q = has(a, String(i)) ? a[String(i)] : (a[String(i)] = {});
+  q[f] = val; saveAdj();
+}
+function clearAdj(src) { delete adj[adjKey(src)]; saveAdj(); }
+function convKey(rk, name) { return rk + '|x:' + name.toLowerCase(); }
+/* Umrechnung hängt am Spieler-Schlüssel der Datei (nicht an der Zusammenführung): später zusammengeführte Spieler behalten ihre eigenen Werte. */
+function groupRaws(gk) { var m = {}; entries.forEach(function (e) { if (groupKey(e) === gk) m[rawKey(e)] = 1; }); return Object.keys(m); }
+function effEntry(e) {
+  var rk = rawKey(e);
+  var ss = e.sessions.map(function (se, si) { return Object.assign({}, se, { ex: se.ex.map(function (x, xi) {
+    var f = has(conv, convKey(rk, x.name)) && unitOf(x) === 'reps' ? conv[convKey(rk, x.name)] : null, ak = adjId(e, si, xi), a = has(adj, ak) ? adj[ak] : null;
+    if (!f && !a) return x;
+    return Object.assign({}, x, { sets: x.sets.map(function (z, i) {
+      var n = Object.assign({}, z), ch = false, o = a && has(a, String(i)) ? a[String(i)] : null;
+      if (f && n.last != null && n.last > 0) { n.last = Math.round(n.last * f * 10) / 10; ch = true; }
+      if (o) Object.keys(o).forEach(function (k) { n[k] = o[k]; ch = true; });
+      if (ch) n.adj = true; return n; }) });
+  }) }); });
+  return Object.assign({}, e, { sessions: ss, _src: e });
+}
+function view() { return _view || (_view = entries.map(effEntry)); }
 
 /* ───────── PDF (Druckansicht → „Als PDF sichern“) ───────── */
 var pdfO = { variant: 'spieler', scope: 'week', week: '', text: '' };
@@ -689,14 +844,6 @@ function kpiRow(e, prev, coach) {
     k('Belastung', a.belastung, '/10', pa ? pa.belastung : null), k('Schlaf & Erholung', a.schlaf, '/5', pa ? pa.schlaf : null)];
   return h('div', { class: 'kpis' }, items);
 }
-function exCompareTable(cur, prev) {
-  var cm = exMap(cur), pm = prev ? exMap(prev) : {}, tb = h('tbody');
-  Object.keys(cm).forEach(function (k) {
-    var v = cm[k], p = pm[k], a = primary(v), b = p ? primary(p) : null;
-    tb.appendChild(h('tr', null, h('td', { text: v.name }), h('td', { text: exText(v) }), h('td', { class: 'n', text: f1(v.rpeAvg) }), h('td', { text: p ? exText(p) : '–' }), h('td', { text: b && p && !!p.time === !!v.time ? dTxt(a.x, b.x, a.u, false) : '–' })));
-  });
-  return h('table', null, h('thead', null, h('tr', null, ['Übung', 'Diese Woche', 'Ø RPE', 'Vorwoche', 'Veränderung'].map(function (t, i) { return h('th', { class: i === 2 ? 'n' : null, text: t }); }))), tb);
-}
 function sessionTables(e) {
   var out = [];
   e.sessions.forEach(function (se) {
@@ -723,15 +870,11 @@ function weeksTable(arr, coach) {
   var th = ['Woche', 'Export', 'Einheiten', 'Ø RPE', 'Belastung', 'Schlaf']; if (coach) th.push('Beschwerden');
   return h('table', null, h('thead', null, h('tr', null, th.map(function (t, i) { return h('th', { class: i >= 2 && i <= 5 ? 'n' : null, text: t }); }))), tb);
 }
-function progressTable(arr) {
-  var rows = exAgg(arr).filter(function (v) { return v.sets; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'de'); }), tb = h('tbody');
-  rows.forEach(function (v) {
-    var o = v.occ.map(function (q) { var st = occStat(q); return v.time ? st.wdh : v.load ? st.max : st.wdh; }).filter(function (x) { return x != null; });
-    var u = v.time ? ' ' + UNIT_LBL[v.time] : v.load ? ' kg' : ' Wdh', best = o.length ? Math.max.apply(null, o) : null;
-    tb.appendChild(h('tr', null, h('td', { text: v.name }), h('td', { class: 'n', text: String(v.nw) }), h('td', { text: o.length ? num(Math.round(o[0] * 10) / 10) + u : '–' }), h('td', { text: o.length ? num(Math.round(o[o.length - 1] * 10) / 10) + u : '–' }),
-      h('td', { text: o.length > 1 ? dTxt(o[o.length - 1], o[0], u, true) : '–' }), h('td', { text: best != null ? num(Math.round(best * 10) / 10) + u : '–' })));
-  });
-  return h('table', null, h('thead', null, h('tr', null, ['Übung', 'Wochen', 'Erste', 'Letzte', 'Veränderung', 'Bestwert'].map(function (t, i) { return h('th', { class: i === 1 ? 'n' : null, text: t }); }))), tb);
+function exCard(v, lines) {
+  var c = setChart(v, COL_PRINT);
+  return h('div', { class: 'exc' }, h('b', { text: v.name }), v.time ? h('span', { class: 'tg', text: UNIT_LBL[v.time] }) : null,
+    c ? [c.svg, setLegend(c, COL_PRINT, 'ct')] : h('div', { class: 'ft', text: 'Keine Sätze eingetragen.' }),
+    lines.map(function (t) { return h('div', { class: 'ft', text: t }); }));
 }
 function buildReport(list, o) {
   var coach = o.variant === 'coach', arr = sortedByWeek(list), last = arr[arr.length - 1], root = [];
@@ -746,7 +889,13 @@ function buildReport(list, o) {
       if (cur.antworten.anmerkung) root.push(h('div', { class: 'box' }, h('b', { text: 'Anmerkung des Spielers zur Woche' }), cur.antworten.anmerkung));
     }
     if (!coach && o.text.trim()) root.push(h('div', { class: 'box' }, h('b', { text: 'Feedback von Justus' }), o.text.trim()));
-    root.push(h('h3', { text: 'Übungen' + (prev ? ' · Vergleich zur Vorwoche' : '') }), exCompareTable(cur, prev));
+    var cm = exMap(cur), pm = prev ? exMap(prev) : {};
+    root.push(h('h3', { text: 'Übungen' + (prev ? ' · diese Woche und Vorwoche (Woche ' + wk(prev) + ')' : '') }),
+      h('div', { class: 'exg' }, exAgg(prev ? [prev, cur] : [cur]).filter(function (v) { return cm[v.key]; }).map(function (v) {
+        var c = cm[v.key], p = pm[v.key], a = primary(c), b = p ? primary(p) : null, lines = ['Diese Woche: ' + exText(c) + ' · Ø RPE ' + f1(c.rpeAvg)];
+        if (p) lines.push('Vorwoche: ' + exText(p) + (!!p.time === !!c.time ? ' · ' + dTxt(a.x, b.x, a.u, false) : ''));
+        return exCard(v, lines);
+      })));
     if (coach) {
       var hi = []; allSets(cur).forEach(function (z) { if (z.rpe != null && z.rpe >= 9) hi.push(z); });
       root.push(h('div', { class: 'pf', text: hi.length + ' Sätze mit RPE 9 oder höher in dieser Woche.' }));
@@ -763,13 +912,19 @@ function buildReport(list, o) {
         h('div', { class: 'lgd' }, h('i', { style: 'background:#1D4579' }), 'Belastung (1–10)', h('i', { style: 'background:#C77700' }), 'Ø RPE'));
     }
     if (!coach && o.text.trim()) root.push(h('div', { class: 'box' }, h('b', { text: 'Feedback von Justus' }), o.text.trim()));
-    root.push(h('h3', { text: 'Übungen im Verlauf' }), progressTable(arr));
+    root.push(h('h3', { text: 'Übungen im Verlauf' }), h('div', { class: 'exg' }, exAgg(arr).filter(function (v) { return v.sets; }).map(function (v) {
+      var o2 = v.occ.map(function (q) { var st = occStat(q); return v.time ? st.wdh : v.load ? st.max : st.wdh; }).filter(function (x) { return x != null; }), u = v.time ? ' ' + UNIT_LBL[v.time] : v.load ? ' kg' : ' Wdh';
+      var lines = [];
+      if (o2.length) lines.push((v.load && !v.time ? 'Max. Last: ' : 'Ø Wert: ') + num(Math.round(o2[0] * 10) / 10) + u + ' → ' + num(Math.round(o2[o2.length - 1] * 10) / 10) + u + (o2.length > 1 ? ' · ' + dTxt(o2[o2.length - 1], o2[0], u, true) : '') + ' · Bestwert ' + num(Math.round(Math.max.apply(null, o2) * 10) / 10) + u);
+      return exCard(v, lines);
+    })));
     if (coach) {
       var cs = commentsOf(arr).reverse();
       if (cs.length) { root.push(h('h3', { text: 'Kommentare des Spielers' })); cs.forEach(function (c) { root.push(h('div', { class: 'box' }, h('b', { text: 'Woche ' + wk(c.e) + ' · ' + c.where }), c.text)); }); }
       if (o.text.trim()) root.push(h('div', { class: 'box' }, h('b', { text: 'Coach-Notiz' }), o.text.trim()));
     }
   }
+  if (coach && list.some(function (e) { return e.sessions.some(function (se) { return se.ex.some(function (x) { return x.sets.some(function (z) { return z.adj; }); }); }); })) root.push(h('div', { class: 'pf', text: '* in den Tabellen = angepasster Wert (z. B. lbs in kg umgerechnet oder von Hand korrigiert). Karten und Diagramme zeigen die angepassten Werte.' }));
   root.push(h('div', { class: 'pf', text: coach ? 'Intern. Enthält Gesundheitsangaben des Spielers (Beschwerden Ja/Nein, Kommentare). Nicht weitergeben.' : 'PERFORM. · Dein Training im Blick. Kein medizinischer Befund.' }));
   return root;
 }
@@ -843,7 +998,7 @@ function render() {
   if (gs.length > 1 || Object.keys(alias).length) out.push(mergeCard(gs));
 
   var tab = lsGet(TAB_KEY, 'woche'); if (!TABS.some(function (t) { return t[0] === tab; })) tab = 'woche';
-  var list = entries.filter(function (e) { return !sel || groupKey(e) === sel; }).sort(function (a, b) { return a.exportiert < b.exportiert ? -1 : 1; });
+  var list = view().filter(function (e) { return !sel || groupKey(e) === sel; }).sort(function (a, b) { return a.exportiert < b.exportiert ? -1 : 1; });
   var bes = list.filter(function (e) { return e.antworten.beschwerden != null; }), yes = bes.filter(function (e) { return e.antworten.beschwerden; }).length;
   out.push(h('h2', { text: 'Überblick' }), h('div', { class: 'tiles' },
     tile(String(list.length), '', list.length === 1 ? 'Woche' : 'Wochen'),
@@ -860,7 +1015,7 @@ function render() {
   out.push(pdfCard(list, sel));
   out.push(backupCard());
   var armedAll = false, clr = h('button', { class: 'btn ghost danger', type: 'button', text: 'Alle importierten Daten löschen' });
-  clr.addEventListener('click', function () { if (!armedAll) { armedAll = true; clr.textContent = 'Nochmal tippen: ' + entries.length + ' Wochen werden gelöscht'; return; } entries = []; logLines = []; save(); render(); });
+  clr.addEventListener('click', function () { if (!armedAll) { armedAll = true; clr.textContent = 'Nochmal tippen: ' + entries.length + ' Wochen werden gelöscht'; return; } entries = []; adj = {}; conv = {}; saveAdj(); saveConv(); logLines = []; save(); render(); });
   out.push(h('div', { class: 'row', style: 'margin-top:20px;justify-content:center' }, clr), h('div', { class: 'foot', text: 'Daten liegen nur in diesem Browser (localStorage). Original-Dateien aufbewahren.' }));
   mount(app, out);
 }
