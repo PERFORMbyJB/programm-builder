@@ -390,7 +390,7 @@ function loadWeeks() {
 var weekOv = loadWeeks();
 function wk(e) { var k = weekKey(e); return has(weekOv, k) ? weekOv[k] : e.woche; }
 function setWeek(e, n) { var k = weekKey(e); if (n == null || n === e.woche) delete weekOv[k]; else weekOv[k] = n; lsSet(WEEKS_KEY, JSON.stringify(weekOv)); }
-function titleWeek(e) { var m = /woche\s*(\d{1,2})/i.exec(e.titel || ''); var n = m ? parseInt(m[1], 10) : null; return n >= 1 && n <= 52 ? n : null; }
+function titleWeek(e) { var m = /woche\s*(\d{1,2})(?!\s*[-–\/]\s*\d)/i.exec(e.titel || ''); var n = m ? parseInt(m[1], 10) : null; return n >= 1 && n <= 52 ? n : null; }
 // Hinweise: Titel nennt eine andere Woche als eingetragen, oder derselbe Spieler hat zwei Dateien mit gleicher Woche
 function weekIssues() {
   var out = [], seen = {};
@@ -559,8 +559,8 @@ function cmpCard(all, multi) {
 function exAgg(list) {
   var m = {};
   list.slice().sort(function (a, b) { return a.exportiert < b.exportiert ? -1 : 1; }).forEach(function (e) { e.sessions.forEach(function (se) { se.ex.forEach(function (x) {
-    var k = x.name.toLowerCase(), v = m[k] || (m[k] = { key: k, name: x.name, sets: 0, reps: 0, kg: 0, rpe: [], rpeMax: null, max: null, load: false, time: '', weeks: {}, occ: [] });
-    var un = unitOf(x), tm = un !== 'reps'; if (tm) v.time = un; v.weeks[e.planId] = 1;
+    var k = 'x:' + x.name.toLowerCase(), v = m[k] || (m[k] = { key: k, name: x.name, sets: 0, reps: 0, kg: 0, rpe: [], rpeMax: null, max: null, load: false, time: '', weeks: {}, occ: [] });
+    var un = unitOf(x), tm = un !== 'reps'; if (tm) v.time = un; v.weeks['p:' + e.planId] = 1;
     v.occ.push({ p: who(e), w: wk(e), d: fmtD(e.exportiert).slice(0, 6), s: se.name, z: x.sets, un: un });
     x.sets.forEach(function (z) {
       v.sets++; if (z.wdh != null) v.reps += z.wdh;
@@ -777,6 +777,7 @@ function doPrint(list) {
   var root = document.getElementById('print-root'); root.textContent = '';
   buildReport(list, pdfO).forEach(function (n) { if (Array.isArray(n)) n.forEach(function (m) { root.appendChild(m); }); else root.appendChild(n); });
   setTimeout(function () { window.print(); }, 50);
+  setTimeout(function () { root.textContent = ''; }, 180000); // Fallback, falls afterprint (z. B. iOS) ausbleibt: Coach-PDF enthält Gesundheitsangaben
 }
 window.addEventListener('afterprint', function () { var r = document.getElementById('print-root'); if (r) r.textContent = ''; });
 function pdfCard(list, sel) {

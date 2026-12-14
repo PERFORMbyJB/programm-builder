@@ -224,10 +224,14 @@ header {
 .drag-handle { cursor:grab; color:var(--text2); font-size:14px; opacity:.4; padding:0 4px; }
 .drag-handle:hover { opacity:.9; }
 .ex-row { transition:opacity .15s, background .15s; }
-.ex-row.ex-dragging { opacity:.35; }
-.ex-row.ex-drop-target td:first-child { box-shadow:inset 3px 0 0 var(--accent3); }
-.ex-row.ex-drop-target { background:rgba(42,95,168,0.15) !important; }
-.ex-row:active .drag-handle { cursor:grabbing; }
+.drag-handle { touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+.dnd-src { opacity:.35; }
+.dnd-ghost { position:fixed; z-index:9999; pointer-events:none; padding:7px 14px; background:var(--accent3); color:#0f1218; border-radius:8px; font-size:12px; font-weight:700; box-shadow:0 6px 20px rgba(0,0,0,.45); max-width:70vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dnd-line { position:fixed; z-index:9998; pointer-events:none; background:var(--accent3); border-radius:2px; box-shadow:0 0 0 1px rgba(0,0,0,.3); }
+body.dnd-on { user-select:none; -webkit-user-select:none; cursor:grabbing; }
+.sess-tab .sess-tab-grip { margin-right:6px; opacity:.5; cursor:grab; display:inline-block; padding:4px 2px; touch-action:none; user-select:none; -webkit-user-select:none; }
+.sess-tab .sess-tab-grip:hover { opacity:1; }
+.block-grip { margin-right:6px; font-size:16px; padding:6px 4px; }
 
 .add-ex-btn {
   padding:6px 14px; border-radius:7px; border:1px dashed var(--border);
@@ -315,7 +319,7 @@ textarea.form-control { resize:vertical; min-height:60px; }
 @media print {
   header, .sidebar, .sessions-nav, .prog-meta-bar,
   .add-block-btn, .add-ex-btn, .block-actions, .ex-del-btn,
-  .drag-handle, .add-sess-btn, .sess-tab-del,
+  .drag-handle, .sess-tab-grip, .dnd-ghost, .dnd-line, .add-sess-btn, .sess-tab-del,
   .header-nav, .block-toggle { display:none !important; }
 
   body { background:#fff !important; color:#000 !important; }
@@ -860,8 +864,8 @@ function renderEditor() {
   // Session tabs
   const tabsEl = document.getElementById('sess-tabs');
   tabsEl.innerHTML = p.sessions.map((s,i)=>
-    `<button class="sess-tab${i===activeSess?' active':''}" onclick="selectSess(${i})">
-      ${esc(s.name)}
+    `<button class="sess-tab${i===activeSess?' active':''}" data-sidx="${i}" onclick="selectSess(${i})">
+      <span class="sess-tab-grip" title="Ziehen zum Verschieben" aria-label="Einheit verschieben" onpointerdown="dndStart(event,'sess',${i})" onclick="event.stopPropagation()">⠿</span>${esc(s.name)}
       <span class="sess-tab-dup" onclick="event.stopPropagation();duplicateSess(${i})" title="Einheit duplizieren">⧉</span>
       <span class="sess-tab-del" onclick="event.stopPropagation();deleteSess(${i})">✕</span>
     </button>`
@@ -897,6 +901,7 @@ function renderSessionHTML(sess, editable, columns) {
   html += sess.blocks.map((bl,bi) => `
     <div class="block" id="${editable?'bl-'+bl.id:''}">
       <div class="block-header" ${editable?`onclick="toggleBlock('${bl.id}')"`:''}>
+        ${editable ? `<span class="drag-handle block-grip" title="Block ziehen" aria-label="Block verschieben" onpointerdown="dndStart(event,'block','${bl.id}')" onclick="event.stopPropagation()">⠿</span>` : ''}
         <div class="block-color-dot" style="background:${safeColor(bl.color)}"></div>
         ${editable
           ? `<div class="block-name" contenteditable="true" spellcheck="false"
@@ -969,13 +974,8 @@ function renderExRowPrint(ex, columns) {
 
 function renderExRow(blId, ex, columns) {
   const cols = columns || defaultColumns();
-  return `<tr class="ex-row" id="ex-${ex.id}"
-      ondragover="exDragOver(event)"
-      ondragleave="exDragLeave(event)"
-      ondrop="exDrop(event,'${blId}','${ex.id}')">
-    <td><span class="drag-handle" draggable="true"
-        ondragstart="exDragStart(event,'${blId}','${ex.id}')"
-        ondragend="exDragEnd(event)">⠿</span></td>
+  return `<tr class="ex-row" id="ex-${ex.id}" data-exid="${ex.id}">
+    <td><span class="drag-handle" title="Übung ziehen (auch in einen anderen Block)" aria-label="Übung verschieben" onpointerdown="dndStart(event,'ex','${ex.id}')">⠿</span></td>
     <td>
       <input class="ex-input ex-name-input" type="text" value="${esc(ex.name)}" placeholder="Übungsname…" onchange="exProp('${blId}','${ex.id}','name',this.value)">
       <input class="ex-input ex-video-input" type="text" value="${esc(ex.videoUrl||'')}" placeholder="🔗 YouTube-Link (optional)" onchange="exProp('${blId}','${ex.id}','videoUrl',this.value)">
@@ -1320,62 +1320,128 @@ function deleteExercise(blId, exId) {
   updateVolBadge();
 }
 
-// ── Drag-and-drop reordering of exercises within a block ────────────────
-let dragState = null; // { blId, exId }
-
-function exDragStart(e, blId, exId) {
-  dragState = { blId, exId };
-  e.dataTransfer.effectAllowed = 'move';
-  // Some browsers require setData to enable drag; value itself is unused
-  e.dataTransfer.setData('text/plain', exId);
-  document.getElementById('ex-' + exId)?.classList.add('ex-dragging');
+// ── Drag & Drop (Maus und Finger, Pointer Events) ───────────────────────
+// Einheiten (Tabs), Blöcke innerhalb einer Einheit, Übungen (auch zwischen Blöcken).
+// Gezogen wird nur am Griff ⠿. Esc bricht ab. Die Daten werden erst beim Loslassen geändert.
+let dnd = null;
+function dndStart(e, kind, id) {
+  if (dnd || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  e.preventDefault(); e.stopPropagation();
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // offene Eingabe erst speichern, sonst geht sie beim Neuaufbau verloren
+  try { if (e.target.setPointerCapture) e.target.setPointerCapture(e.pointerId); } catch (x) { }
+  dnd = { kind, id, x0: e.clientX, y0: e.clientY, active: false, drop: null, ghost: null, line: null, raf: 0 };
+  document.addEventListener('pointermove', dndMove, { passive: false });
+  document.addEventListener('pointerup', dndEnd);
+  document.addEventListener('pointercancel', dndCancel);
+  document.addEventListener('keydown', dndKey);
+  window.addEventListener('blur', dndCancel);
 }
-
-function exDragOver(e) {
-  if (!dragState) return;
+function dndLabel() {
+  const p = programs[activeProg], sess = p && p.sessions[activeSess];
+  if (!dnd || !sess) return '';
+  if (dnd.kind === 'sess') { const s = p.sessions[dnd.id]; return s ? (s.name || 'Einheit') : ''; }
+  if (dnd.kind === 'block') { const b = sess.blocks.find(b => b.id === dnd.id); return b ? (b.name || 'Block') : ''; }
+  for (const b of sess.blocks) { const x = b.exercises.find(x => x.id === dnd.id); if (x) return x.name || 'Übung'; }
+  return '';
+}
+function dndSrcEl() {
+  return dnd.kind === 'sess' ? document.querySelector('.sess-tab[data-sidx="' + dnd.id + '"]')
+    : dnd.kind === 'block' ? document.getElementById('bl-' + dnd.id) : document.getElementById('ex-' + dnd.id);
+}
+function dndMove(e) {
+  if (!dnd) return;
   e.preventDefault();
-  e.dataTransfer.dropEffect = 'move';
-  const row = e.currentTarget;
-  if (row.dataset.exDropTarget !== '1') {
-    document.querySelectorAll('.ex-drop-target').forEach(r => r.classList.remove('ex-drop-target'));
-    row.classList.add('ex-drop-target');
+  if (!dnd.active) {
+    if (Math.hypot(e.clientX - dnd.x0, e.clientY - dnd.y0) < 5) return;
+    dnd.active = true;
+    dnd.ghost = document.createElement('div'); dnd.ghost.className = 'dnd-ghost'; dnd.ghost.textContent = '⠿ ' + dndLabel();
+    dnd.line = document.createElement('div'); dnd.line.className = 'dnd-line'; dnd.line.style.display = 'none';
+    document.body.appendChild(dnd.ghost); document.body.appendChild(dnd.line);
+    document.body.classList.add('dnd-on');
+    const src = dndSrcEl(); if (src) src.classList.add('dnd-src');
   }
+  dnd.px = e.clientX; dnd.py = e.clientY;
+  dnd.ghost.style.left = (e.clientX + 12) + 'px'; dnd.ghost.style.top = (e.clientY + 8) + 'px';
+  try { dndTarget(e.clientX, e.clientY); } catch (x) { dnd.drop = null; if (dnd.line) dnd.line.style.display = 'none'; }
+  // Auto-Scroll am oberen/unteren Rand
+  const edge = 70, vh = window.innerHeight;
+  const speed = e.clientY < edge ? -Math.ceil((edge - e.clientY) / 5) : e.clientY > vh - edge ? Math.ceil((e.clientY - (vh - edge)) / 5) : 0;
+  dnd.speed = dnd.kind === 'sess' ? 0 : speed;
+  if (dnd.speed && !dnd.raf) dnd.raf = requestAnimationFrame(dndScroll);
 }
-
-function exDragLeave(e) {
-  e.currentTarget.classList.remove('ex-drop-target');
+function dndScroll() {
+  dnd && (dnd.raf = 0);
+  if (!dnd || !dnd.speed) return;
+  const sc = document.getElementById('session-editor'); if (sc) sc.scrollBy(0, dnd.speed); dndTarget(dnd.px, dnd.py);
+  dnd.raf = requestAnimationFrame(dndScroll);
 }
-
-function exDrop(e, targetBlId, targetExId) {
-  e.preventDefault();
-  document.querySelectorAll('.ex-drop-target').forEach(r => r.classList.remove('ex-drop-target'));
-  if (!dragState) return;
-
-  const { blId: sourceBlId, exId: sourceExId } = dragState;
-  dragState = null;
-
-  // Only allow reordering within the same block (cross-block move is out of scope here)
-  if (sourceBlId !== targetBlId) return;
-  if (sourceExId === targetExId) return;
-
-  const bl = findBlock(sourceBlId);
-  if (!bl) return;
-
-  const fromIdx = bl.exercises.findIndex(ex => ex.id === sourceExId);
-  const toIdx = bl.exercises.findIndex(ex => ex.id === targetExId);
-  if (fromIdx === -1 || toIdx === -1) return;
-
-  const [moved] = bl.exercises.splice(fromIdx, 1);
-  bl.exercises.splice(toIdx, 0, moved);
-
-  save();
-  renderEditor();
+function dndLine(x, y, w, h) { const l = dnd.line; l.style.display = 'block'; l.style.left = x + 'px'; l.style.top = y + 'px'; l.style.width = w + 'px'; l.style.height = h + 'px'; }
+function dndTarget(x, y) {
+  dnd.drop = null; dnd.line.style.display = 'none';
+  const sess = programs[activeProg].sessions[activeSess];
+  if (dnd.kind === 'sess') {
+    const tabs = [...document.querySelectorAll('.sess-tab')]; if (!tabs.length) return;
+    const bar = document.getElementById('sess-tabs').getBoundingClientRect();
+    if (y < bar.top - 30 || y > bar.bottom + 30) return;
+    let idx = tabs.findIndex(t => { const r = t.getBoundingClientRect(); return x < r.left + r.width / 2; }); if (idx < 0) idx = tabs.length;
+    const ref = tabs[Math.min(idx, tabs.length - 1)].getBoundingClientRect();
+    dndLine(idx < tabs.length ? ref.left - 2 : ref.right, ref.top, 3, ref.height);
+    dnd.drop = { idx }; return;
+  }
+  const blocks = [...document.querySelectorAll('#session-editor .block')]; if (!blocks.length) return;
+  if (dnd.kind === 'block') {
+    let idx = blocks.findIndex(b => { const r = b.getBoundingClientRect(); return y < r.top + r.height / 2; }); if (idx < 0) idx = blocks.length;
+    const ref = blocks[Math.min(idx, blocks.length - 1)].getBoundingClientRect();
+    dndLine(ref.left, idx < blocks.length ? ref.top - 3 : ref.bottom, ref.width, 3);
+    dnd.drop = { idx }; return;
+  }
+  // Übung: Block unter dem Zeiger suchen (erster Block, dessen Bereich y enthält; sonst nächster)
+  let bi = blocks.findIndex(b => { const r = b.getBoundingClientRect(); return y >= r.top && y <= r.bottom; });
+  if (bi < 0) { let best = 1e9; blocks.forEach((b, i) => { const r = b.getBoundingClientRect(), d = y < r.top ? r.top - y : y - r.bottom; if (d < best) { best = d; bi = i; } }); if (best > 80) return; }
+  const blEl = blocks[bi], blId = blEl.id.replace(/^bl-/, ''), bl = sess.blocks.find(b => b.id === blId); if (!bl) return;
+  const collapsed = blEl.querySelector('.block-body.collapsed');
+  const rows = collapsed ? [] : [...blEl.querySelectorAll('tr.ex-row')].filter(r => r.dataset.exid !== dnd.id);
+  let idx = rows.findIndex(r => { const q = r.getBoundingClientRect(); return y < q.top + q.height / 2; }); if (idx < 0) idx = rows.length;
+  if (collapsed) idx = bl.exercises.filter(x => x.id !== dnd.id).length;
+  const br = blEl.getBoundingClientRect();
+  if (collapsed) dndLine(br.left, br.bottom - 3, br.width, 3);
+  else if (!rows.length) { const th = blEl.querySelector('thead').getBoundingClientRect(); dndLine(br.left, th.bottom, br.width, 3); }
+  else { const q = rows[Math.min(idx, rows.length - 1)].getBoundingClientRect(); dndLine(br.left, idx < rows.length ? q.top - 1 : q.bottom - 1, br.width, 3); }
+  dnd.drop = { blId, idx };
 }
-
-function exDragEnd(e) {
-  if (dragState) document.getElementById('ex-' + dragState.exId)?.classList.remove('ex-dragging');
-  document.querySelectorAll('.ex-drop-target').forEach(r => r.classList.remove('ex-drop-target'));
-  dragState = null;
+function dndClean() {
+  if (!dnd) return;
+  cancelAnimationFrame(dnd.raf);
+  dnd.ghost && dnd.ghost.remove(); dnd.line && dnd.line.remove();
+  document.body.classList.remove('dnd-on');
+  document.querySelectorAll('.dnd-src').forEach(el => el.classList.remove('dnd-src'));
+  document.removeEventListener('pointermove', dndMove); document.removeEventListener('pointerup', dndEnd);
+  document.removeEventListener('pointercancel', dndCancel); document.removeEventListener('keydown', dndKey); window.removeEventListener('blur', dndCancel);
+}
+function dndCancel() { dndClean(); dnd = null; }
+function dndKey(e) { if (e.key === 'Escape') dndCancel(); }
+function dndEnd() {
+  const d = dnd; dndClean(); dnd = null;
+  if (!d || !d.active || !d.drop) return;
+  const p = programs[activeProg], sess = p.sessions[activeSess]; let changed = false;
+  if (d.kind === 'sess') {
+    const from = +d.id, act = sess; let to = d.drop.idx; if (to > from) to--;
+    if (to !== from && p.sessions[from]) { const [m] = p.sessions.splice(from, 1); p.sessions.splice(to, 0, m); activeSess = Math.max(0, p.sessions.indexOf(act)); changed = true; }
+  } else if (d.kind === 'block') {
+    const from = sess.blocks.findIndex(b => b.id === d.id); let to = d.drop.idx; if (to > from) to--;
+    if (from >= 0 && to !== from) { const [m] = sess.blocks.splice(from, 1); sess.blocks.splice(to, 0, m); changed = true; }
+  } else {
+    let src = null, fromIdx = -1;
+    sess.blocks.forEach(b => { const i = b.exercises.findIndex(x => x.id === d.id); if (i >= 0) { src = b; fromIdx = i; } });
+    const dst = sess.blocks.find(b => b.id === d.drop.blId);
+    if (src && dst) {
+      // idx zählt ohne die gezogene Übung (sie war beim Berechnen ausgeblendet)
+      const [m] = src.exercises.splice(fromIdx, 1);
+      dst.exercises.splice(Math.min(d.drop.idx, dst.exercises.length), 0, m);
+      changed = !(src === dst && fromIdx === dst.exercises.indexOf(m));
+    }
+  }
+  if (changed) { save(); renderEditor(); }
 }
 
 function findBlock(blId) {
