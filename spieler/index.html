@@ -85,6 +85,11 @@ h2{font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;
 .stp{display:flex;align-items:center;justify-content:space-between;background:var(--card2);border-radius:12px;margin-top:10px}
 .stp button{width:56px;min-height:48px;font-size:24px;font-weight:700;border-radius:12px}
 .stp b{font-size:13.5px}
+.xt{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.xt .btn{min-height:40px;font-size:13px;flex:1}
+.xnote{margin-top:8px;min-height:64px;font-size:14px}
+.card.skipped{border-color:var(--muted);opacity:.8}
+.skinfo{margin-top:8px;font-size:13.5px;font-weight:600}
 .err{font-size:12px;color:var(--red);margin:6px 2px 0;min-height:0}
 /* Formulare */
 label.f{display:block;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin:18px 2px 8px}
@@ -155,6 +160,7 @@ var PFX = 'perform_player_v1:', IDX_KEY = 'perform_player_index', LAST_KEY = 'pe
 // Grenzen für eingehende Pläne. Was darüber liegt, wird abgelehnt (nicht still gekürzt).
 var LIM = { code: 200000, raw: 400000, sessions: 14, blocks: 12, ex: 40, cols: 10, sets: 20 };
 var UMFANG = ['0', '1', '2', '3', '4', '5+'];
+var SKIP = { zeit: 'Keine Zeit', geraet: 'Kein Gerät / Platz', coach: 'Mit Coach abgesprochen', sonst: 'Sonstiges' };
 var CONSENT_TEXT = 'Ich willige ein, dass meine Angabe zu Beschwerden (Ja/Nein) auf Grundlage meiner Einwilligung aus Anamnese/Betreuungsvereinbarung verarbeitet wird. Widerruf jederzeit möglich.';
 var PAIN_HINT = 'Bitte kurz direkt melden, ohne Diagnose. Bei Schmerz, Schwellung oder Instabilität Training pausieren.';
 
@@ -313,12 +319,22 @@ function sanitizeRec(o) {
   var ans = { umfang: UMFANG.indexOf(a.umfang) >= 0 ? a.umfang : '', belastung: int(a.belastung, 1, 10), schlaf: int(a.schlaf, 1, 5), beschwerden: typeof a.beschwerden === 'boolean' ? a.beschwerden : null, anmerkung: typeof a.anmerkung === 'string' ? a.anmerkung.slice(0, 500) : '' };
   var notes = {};
   if (isObj(o.notes)) Object.keys(o.notes).slice(0, 50).forEach(function (sid) { if (idOk(sid) && typeof o.notes[sid] === 'string' && o.notes[sid].trim()) notes[sid] = o.notes[sid].slice(0, 500); });
+  var xn = {};
+  if (isObj(o.xn)) Object.keys(o.xn).slice(0, 50).forEach(function (sid) {
+    if (!idOk(sid) || !isObj(o.xn[sid]) || sid === '__proto__') return; var m = {};
+    Object.keys(o.xn[sid]).slice(0, 600).forEach(function (eid) {
+      var q = o.xn[sid][eid]; if (!idOk(eid) || !isObj(q) || eid === '__proto__') return;
+      var g = typeof q.g === 'string' && Object.prototype.hasOwnProperty.call(SKIP, q.g) ? q.g : '', n = typeof q.n === 'string' ? q.n.slice(0, 200) : '';
+      if (g || n.trim()) m[eid] = { g: g, n: n };
+    });
+    if (Object.keys(m).length) xn[sid] = m;
+  });
   var consent = o.consent === true;
   if (!consent) ans.beschwerden = null;
-  return { v: 1, uid: typeof o.uid === 'string' && /^[0-9a-f]{16}$/.test(o.uid) ? o.uid : rid(), plan: plan, log: log, notes: notes, ans: ans, consent: consent, consentAt: consent ? str(o.consentAt, 30) : '', name: typeof o.name === 'string' ? o.name.slice(0, 60) : '', exportedAt: str(o.exportedAt, 30) };
+  return { v: 1, uid: typeof o.uid === 'string' && /^[0-9a-f]{16}$/.test(o.uid) ? o.uid : rid(), plan: plan, log: log, notes: notes, xn: xn, ans: ans, consent: consent, consentAt: consent ? str(o.consentAt, 30) : '', name: typeof o.name === 'string' ? o.name.slice(0, 60) : '', exportedAt: str(o.exportedAt, 30) };
 }
 function rid() { var a = new Uint8Array(8); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (b) { return pad(b.toString(16)); }).join(''); }
-function newRec(plan) { return { v: 1, uid: rid(), plan: plan, log: {}, notes: {}, ans: emptyAns(), consent: false, consentAt: '', name: '', exportedAt: '' }; }
+function newRec(plan) { return { v: 1, uid: rid(), plan: plan, log: {}, notes: {}, xn: {}, ans: emptyAns(), consent: false, consentAt: '', name: '', exportedAt: '' }; }
 function loadRec(id) {
   var raw = lsGet(PFX + id, null); if (!raw) return null;
   try { return sanitizeRec(JSON.parse(raw)); }
@@ -367,7 +383,16 @@ function setsCol() {
 function plannedSets(x) { var i = setsCol(), n = i >= 0 ? parseInt(x.m[i], 10) : NaN; return n >= 1 && n <= LIM.sets ? n : 1; }
 function setsOf(sid, x) { var se = rec.log[sid]; return se && se[x.id] ? se[x.id] : null; }
 function filled(z) { return !!(z.r || z.l || z.e); }
-function exDone(sid, x) { var s = setsOf(sid, x); return !!s && s.some(filled); }
+function xnOf(sid, x) { var m = rec.xn && rec.xn[sid]; return m && Object.prototype.hasOwnProperty.call(m, x.id) ? m[x.id] : null; }
+function xnSet(sid, x, g, n) {
+  if (!rec.xn) rec.xn = {};
+  var m = rec.xn[sid] || (rec.xn[sid] = {});
+  if (g || (n || '').trim()) m[x.id] = { g: g, n: n }; else delete m[x.id];
+  if (!Object.keys(m).length) delete rec.xn[sid];
+  save();
+}
+function skipped(sid, x) { var q = xnOf(sid, x); return !!(q && q.g); }
+function exDone(sid, x) { if (skipped(sid, x)) return true; var s = setsOf(sid, x); return !!s && s.some(filled); }
 function sessProgress(s) { var xs = allEx(s), d = xs.filter(function (x) { return exDone(s.id, x); }).length; return { done: d, total: xs.length }; }
 function ensureSets(sid, x) {
   if (!rec.log[sid]) rec.log[sid] = {};
@@ -515,14 +540,33 @@ function exCard(s, x, upd) {
     persist(); paint();
   }
   paint();
-  return h('div', { class: 'card' },
+  var xq = xnOf(s.id, x) || { g: '', n: '' }, card, body = h('div'), skInfo = h('div', { class: 'skinfo' }), xt = h('div', { class: 'xt' }), pick = h('div', { class: 'xt', style: 'display:none' }), hint = h('div', { class: 'meta', text: 'Bitte keine Gesundheitsangaben (z. B. keine Schmerzen oder Verletzungen).' }), nt = h('textarea', { class: 'xnote', maxlength: 200, placeholder: 'z. B. Last zu leicht, Gerät war belegt.', 'aria-label': 'Notiz zu ' + x.name, value: xq.n, style: xq.n ? '' : 'display:none' });
+  function xsave() { xnSet(s.id, x, xq.g, xq.n); upd(); }
+  function xpaint() {
+    var sk = !!xq.g; body.style.display = sk ? 'none' : ''; if (card) card.classList.toggle('skipped', sk);
+    skInfo.textContent = sk ? 'Nicht gemacht – ' + SKIP[xq.g] + (sets.some(filled) ? ' (eingetragene Werte werden nicht gesendet)' : '') : ''; skInfo.style.display = sk ? '' : 'none';
+    xt.textContent = '';
+    hint.style.display = nt.style.display === 'none' ? 'none' : '';
+    if (sk) xt.appendChild(h('button', { class: 'btn', type: 'button', text: 'Doch gemacht', onclick: function () { xq.g = ''; pick.style.display = 'none'; xsave(); xpaint(); } }));
+    else xt.appendChild(h('button', { class: 'btn', type: 'button', text: 'Nicht gemacht', 'aria-expanded': 'false', onclick: function () { var o = pick.style.display === 'none'; pick.style.display = o ? '' : 'none'; this.setAttribute('aria-expanded', o ? 'true' : 'false'); } }));
+    if (nt.style.display === 'none') xt.appendChild(h('button', { class: 'btn', type: 'button', text: 'Notiz', onclick: function () { nt.style.display = ''; xpaint(); nt.focus(); } }));
+    else if (!nt.value.trim()) xt.appendChild(h('button', { class: 'btn', type: 'button', text: 'Notiz ausblenden', onclick: function () { nt.style.display = 'none'; xpaint(); } }));
+  }
+  Object.keys(SKIP).forEach(function (g) { pick.appendChild(h('button', { class: 'btn', type: 'button', text: SKIP[g], onclick: function () { xq.g = g; pick.style.display = 'none'; xsave(); xpaint(); } })); });
+  nt.addEventListener('input', function () { xq.n = nt.value.slice(0, 200); xsave(); });
+  card = h('div', { class: 'card' },
     h('div', { class: 'title', text: x.name }),
     chips.length ? h('div', { class: 'chips', 'aria-label': 'Vorgabe' }, chips) : null,
     x.cue ? h('div', { class: 'meta', text: x.cue }) : null,
     x.video ? h('a', { class: 'vid', href: x.video, target: '_blank', rel: 'noopener noreferrer', text: '▶ Video ansehen' }) : null,
-    h('div', { class: 'sethead' + (isW ? '' : ' tm') }, h('span', { text: '#' }), h('span', { text: UNIT_LBL[un] }), isW ? h('span', { text: 'Last' }) : null, h('span', { text: 'RPE' })),
+    skInfo,
+    h('div', null, body),
+    xt, pick, nt, hint);
+  body.appendChild(h('div', null, h('div', { class: 'sethead' + (isW ? '' : ' tm') }, h('span', { text: '#' }), h('span', { text: UNIT_LBL[un] }), isW ? h('span', { text: 'Last' }) : null, h('span', { text: 'RPE' })),
     rows, e,
-    h('div', { class: 'stp' }, h('button', { type: 'button', text: '−', 'aria-label': 'Einen Satz weniger', onclick: function () { setCnt(-1); } }), lbl, h('button', { type: 'button', text: '+', 'aria-label': 'Einen Satz mehr', onclick: function () { setCnt(1); } })));
+    h('div', { class: 'stp' }, h('button', { type: 'button', text: '−', 'aria-label': 'Einen Satz weniger', onclick: function () { setCnt(-1); } }), lbl, h('button', { type: 'button', text: '+', 'aria-label': 'Einen Satz mehr', onclick: function () { setCnt(1); } }))));
+  xpaint();
+  return card;
 }
 
 function opts(cls, values, cur, onPick, label, disabled) {
@@ -540,7 +584,7 @@ function missing() {
   if (a.belastung == null) m.push('Belastung');
   if (a.schlaf == null) m.push('Schlaf & Erholung');
   if (a.beschwerden == null) m.push('Beschwerden');
-  var bad = false; rec.plan.sessions.forEach(function (s) { allEx(s).forEach(function (x) { var z = setsOf(s.id, x); if (z && z.some(function (q) { return !rpeOk(q.e); })) bad = true; }); });
+  var bad = false; rec.plan.sessions.forEach(function (s) { allEx(s).forEach(function (x) { var z = skipped(s.id, x) ? null : setsOf(s.id, x); if (z && z.some(function (q) { return !rpeOk(q.e); })) bad = true; }); });
   if (bad) m.push('RPE-Werte zwischen 1 und 10');
   return m;
 }
@@ -594,10 +638,13 @@ function buildExport() {
     app: 'perform-player', v: 1, id: rec.uid, planId: p.id, titel: p.title, kuerzel: p.ref, woche: p.week, name: str(rec.name, 60),
     sessions: p.sessions.map(function (s) {
       return { id: s.id, name: s.name, kommentar: str((rec.notes || {})[s.id], 500), ex: allEx(s).map(function (x) {
-        var z = (setsOf(s.id, x) || []).filter(filled);
+        var z = skipped(s.id, x) ? [] : (setsOf(s.id, x) || []).filter(filled);
         if (!z.length) return null;
         var vg = {}; p.cols.forEach(function (c, i) { if (x.m[i]) vg[c.l] = x.m[i]; });
         return { id: x.id, name: x.name, einheit: unitOf(x), vorgabe: vg, sets: z.map(setOut) };
+      }).filter(Boolean), hinweise: allEx(s).map(function (x) {
+        var q = xnOf(s.id, x); if (!q || !(q.g || (q.n || '').trim())) return null;
+        return { id: x.id, name: x.name, grund: q.g ? SKIP[q.g] : '', notiz: str(q.n, 200) };
       }).filter(Boolean) };
     }),
     antworten: { umfang: a.umfang, belastung: a.belastung, schlaf: a.schlaf, beschwerden: a.beschwerden, anmerkung: str(a.anmerkung, 500) },
@@ -661,8 +708,8 @@ function printWeek() {
       var tb = h('tbody');
       b.ex.forEach(function (x) {
         var vg = []; p.cols.forEach(function (c, i) { if (x.m[i]) vg.push(c.l + ' ' + x.m[i]); });
-        var z = (setsOf(s.id, x) || []).filter(filled);
-        tb.appendChild(h('tr', null, h('td', { class: 'pe', text: x.name }), h('td', { text: vg.join(' · ') }), h('td', { text: z.length ? z.map(function (q) { return setTxt(q, unitOf(x)); }).join('  |  ') : 'nicht eingetragen' })));
+        var xq = xnOf(s.id, x), sk = !!(xq && xq.g), z = sk ? [] : (setsOf(s.id, x) || []).filter(filled), nn = xq && xq.n.trim() ? '  ·  Notiz: ' + xq.n.trim() : '';
+        tb.appendChild(h('tr', null, h('td', { class: 'pe', text: x.name }), h('td', { text: vg.join(' · ') }), h('td', { text: (sk ? 'nicht gemacht (' + SKIP[xq.g] + ')' : z.length ? z.map(function (q) { return setTxt(q, unitOf(x)); }).join('  |  ') : 'nicht eingetragen') + nn })));
       });
       page.appendChild(h('table', { class: 'pt' }, h('colgroup', null, h('col', { style: 'width:30%' }), h('col', { style: 'width:30%' }), h('col', { style: 'width:40%' })),
         h('thead', null, h('tr', null, h('th', { text: 'Übung' }), h('th', { text: 'Vorgabe' }), h('th', { text: 'Ist (Wdh/Zeit × Last @RPE)' }))), tb));

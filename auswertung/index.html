@@ -216,7 +216,7 @@ function sanitizeExport(o) {
   var exCount = 0;
   var sessions = o.sessions.filter(isObj).map(function (se) {
     if (!Array.isArray(se.ex)) throw err('Einheit ohne Übungsliste');
-    return { id: str(se.id, 60), name: str(se.name, 80), kommentar: str(se.kommentar, 500), ex: se.ex.filter(isObj).map(function (x) {
+    return { id: str(se.id, 60), name: str(se.name, 80), kommentar: str(se.kommentar, 500), hinweise: (Array.isArray(se.hinweise) ? se.hinweise.slice(0, 40) : []).filter(isObj).map(function (q) { return { id: str(q.id, 60), name: str(q.name, 100), grund: str(q.grund, 40), notiz: str(q.notiz, 200) }; }).filter(function (q) { return q.name && (q.grund || q.notiz); }), ex: se.ex.filter(isObj).map(function (x) {
       if (++exCount > LIM.ex) throw err('zu viele Übungen');
       if (!Array.isArray(x.sets) || x.sets.length > LIM.sets) throw err('Satzliste ungültig');
       return { id: str(x.id, 60), name: str(x.name, 100), vorgabe: cleanVg(x.vorgabe), einheit: hasUnit(x.einheit) ? x.einheit : '', sets: x.sets.filter(isObj).map(function (z) {
@@ -375,6 +375,7 @@ function fmtSet(z, un) {
   if (z.rpe != null) t += ' @' + num(z.rpe);
   return z.adj ? t + ' *' : t;
 }
+function hinweisList(se) { return (se.hinweise || []).map(function (q) { return h('li', null, h('span', { style: 'font-weight:700;display:inline;text-transform:none;letter-spacing:0;font-size:inherit;color:inherit', text: q.name }), (q.grund ? ' – nicht gemacht (' + q.grund + ')' : '') + (q.notiz ? (q.grund ? ' · ' : ': ') + q.notiz : '')); }); }
 function commentsOf(list) {
   var out = [];
   list.slice().sort(function (a, b) { return a.exportiert < b.exportiert ? 1 : -1; }).forEach(function (e) {
@@ -460,8 +461,9 @@ function viewWeek(list) {
       tile(b == null ? '–' : b ? 'Ja' : 'Nein', '', 'Beschwerden'))];
   if (a.anmerkung) out.push(h('div', { class: 'quote' }, h('b', { text: 'Anmerkung zur Woche' }), a.anmerkung));
   cur.sessions.forEach(function (se) {
-    var card = h('div', { class: 'sess' }, h('div', { class: 'hd' }, h('b', { text: se.name || 'Einheit' }), h('span', { text: se.ex.length ? se.ex.length + ' Übungen eingetragen' : 'nichts eingetragen' })));
+    var card = h('div', { class: 'sess' }, h('div', { class: 'hd' }, h('b', { text: se.name || 'Einheit' }), h('span', { text: se.ex.length ? se.ex.length + ' Übungen eingetragen' : (se.hinweise || []).length ? 'nur Hinweise' : 'nichts eingetragen' })));
     if (se.kommentar) card.appendChild(h('div', { class: 'quote' }, h('b', { text: 'Kommentar des Spielers' }), se.kommentar));
+    if ((se.hinweise || []).length) card.appendChild(h('div', { class: 'quote' }, h('b', { text: 'Hinweise zu Übungen' }), h('ul', { style: 'margin:4px 0 0 18px;padding:0' }, hinweisList(se))));
     if (se.ex.length) {
       var maxS = 1; se.ex.forEach(function (x) { maxS = Math.max(maxS, x.sets.length); });
       var head = ['Übung', 'Vorgabe']; for (var q = 1; q <= maxS; q++) head.push('Satz ' + q);
@@ -847,9 +849,10 @@ function kpiRow(e, prev, coach) {
 function sessionTables(e) {
   var out = [];
   e.sessions.forEach(function (se) {
-    if (!se.ex.length && !se.kommentar) return;
+    if (!se.ex.length && !se.kommentar && !(se.hinweise || []).length) return;
     out.push(h('h3', { text: se.name || 'Einheit' }));
     if (se.kommentar) out.push(h('div', { class: 'box' }, h('b', { text: 'Kommentar des Spielers' }), se.kommentar));
+    if ((se.hinweise || []).length) out.push(h('div', { class: 'box' }, h('b', { text: 'Hinweise zu Übungen' }), h('ul', { style: 'margin:2px 0 0 14px;padding:0' }, hinweisList(se))));
     if (!se.ex.length) return;
     var tb = h('tbody');
     se.ex.forEach(function (x) {
