@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="theme-color" content="#1C1F26">
 <link rel="icon" type="image/png" href="apple-touch-icon.png">
 <title>PERFORM. Auswertung</title>
@@ -106,6 +106,9 @@ tr.xd td{background:var(--card2);font-size:12.5px}
   html,body{background:#fff !important;color:#000 !important}
   body>*:not(#print-root){display:none !important}
   #print-root{display:block !important;font-family:"Montserrat",Arial,sans-serif;color:#000;font-size:10.5px;line-height:1.35}
+}
+#print-root.stage{display:block;position:absolute;left:-10000px;top:0;width:703px;background:#fff;color:#000;font-family:"Montserrat",Arial,sans-serif;font-size:10.5px;line-height:1.35}
+@media print{#print-root.stage{position:static !important;left:auto !important;width:auto !important}}
   #print-root .ph{border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:10px}
   #print-root .ph .top{display:flex;justify-content:space-between;align-items:baseline}
   #print-root .ph .lg{font-size:15px;font-weight:700;letter-spacing:2px}
@@ -137,7 +140,6 @@ tr.xd td{background:var(--card2);font-size:12.5px}
   #print-root .exc .tg{font-size:8px;font-weight:700;border:1px solid #888;border-radius:4px;padding:0 4px;margin-left:6px}
   #print-root .lgd{font-size:9px;color:#333;margin:2px 0}
   #print-root .lgd i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 10px;vertical-align:-1px}
-}
 </style>
 </head>
 <body>
@@ -932,12 +934,113 @@ function buildReport(list, o) {
   return root;
 }
 function doPrint(list) {
+  if (pdfBusy) return;
   var root = document.getElementById('print-root'); root.textContent = '';
   buildReport(list, pdfO).forEach(function (n) { if (Array.isArray(n)) n.forEach(function (m) { root.appendChild(m); }); else root.appendChild(n); });
   setTimeout(function () { window.print(); }, 50);
-  setTimeout(function () { root.textContent = ''; }, 180000); // Fallback, falls afterprint (z. B. iOS) ausbleibt: Coach-PDF enthält Gesundheitsangaben
+  setTimeout(function () { if (!pdfBusy) root.textContent = ''; }, 180000); // Fallback, falls afterprint (z. B. iOS) ausbleibt: Coach-PDF enthält Gesundheitsangaben
 }
 window.addEventListener('afterprint', function () { var r = document.getElementById('print-root'); if (r) r.textContent = ''; });
+
+/* ───────── PDF als Datei (für die Home-Bildschirm-App: dort öffnet sich der Druckdialog nicht) ─────────
+   Erst erzeugen, dann in einem zweiten Tipp teilen/speichern (iPhone verlangt eine frische Geste).
+   Die Bibliotheken liegen unter ../athletik/lib/. */
+var pdfFile = null, pdfFileTimer = 0;
+var pdfBusy = false;
+function pdfKey(o) { return JSON.stringify([o || pdfO, lsGet(SEL_KEY, ''), entries.length]); }
+function pdfFileReady() { if (pdfFile && Date.now() - pdfFile.t > 180000) pdfFileDrop(); return !!(pdfFile && pdfFile.key === pdfKey()); }
+function pdfFileDrop() { if (pdfFile && pdfFile.url) URL.revokeObjectURL(pdfFile.url); pdfFile = null; clearTimeout(pdfFileTimer); }
+function loadLib(src) {
+  return new Promise(function (ok, no) {
+    if (document.querySelector('script[data-lib="' + src + '"]')) { ok(); return; }
+    var sc = document.createElement('script'); sc.src = src; sc.setAttribute('data-lib', src);
+    sc.onload = function () { ok(); }; sc.onerror = function () { no(new Error('Bibliothek nicht geladen')); };
+    document.head.appendChild(sc);
+  });
+}
+function pdfFileLabel() { return pdfFileReady() ? (pdfFile.file && navigator.canShare && navigator.canShare({ files: [pdfFile.file] }) ? 'PDF teilen' : 'PDF speichern') : 'PDF als Datei erstellen'; }
+function pdfFileClick(list, btn, info, link) {
+  function msg(m) { info.textContent = m; }
+  if (pdfFileReady()) {
+    var f = pdfFile.file;
+    var canShare = false; try { canShare = !!(f && navigator.canShare && navigator.canShare({ files: [f] })); } catch (e) {}
+    if (canShare) {
+      var nmShared = pdfFile.name;
+      navigator.share({ files: [f], title: nmShared }).then(function () { msg('PDF geteilt: ' + nmShared); pdfFileDrop(); btn.textContent = pdfFileLabel(); link.textContent = ''; },
+        function (e) { msg(e && e.name === 'AbortError' ? 'Teilen abgebrochen. Du kannst es nochmal versuchen.' : 'Teilen nicht möglich (' + (e && e.name || e) + ').'); });
+    } else {
+      var a = document.createElement('a'); a.href = pdfFile.url; a.download = pdfFile.name; document.body.appendChild(a); a.click(); a.remove();
+      msg('PDF gespeichert: ' + pdfFile.name);
+    }
+    return;
+  }
+  if (pdfBusy) { msg('PDF wird noch erstellt …'); return; }
+  pdfBusy = true;
+  var root = document.getElementById('print-root'); root.textContent = '';
+  btn.disabled = true; btn.textContent = 'PDF wird erstellt …'; msg('');
+  var o = JSON.parse(JSON.stringify(pdfO)), key = pdfKey(o), nm = sortedByWeek(list).slice(-1)[0], d0 = new Date();
+  var stamp = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
+  var name = 'PERFORM_' + (o.variant === 'coach' ? 'Coach-Auswertung_' : 'Wochenrueckblick_') + String(nm.name || nm.kuerzel || 'Spieler').slice(0, 30).replace(/[^A-Za-z0-9ÄÖÜäöüß]+/g, '_') + '_' + stamp + '.pdf';
+  function done() { root.textContent = ''; root.classList.remove('stage'); pdfBusy = false; }
+  Promise.all([loadLib('../athletik/lib/html2canvas.min.js'), loadLib('../athletik/lib/jspdf.umd.min.js')])
+    .then(function () { return document.fonts && document.fonts.ready ? document.fonts.ready : null; })
+    .then(function () {
+      buildReport(list, o).forEach(function (n) { if (Array.isArray(n)) n.forEach(function (m) { root.appendChild(m); }); else root.appendChild(n); });
+      /* Überschrift(en) bleiben mit dem nächsten Block zusammen */
+      var kids = Array.prototype.slice.call(root.children);
+      for (var i = 0; i < kids.length; i++) {
+        if (kids[i].tagName !== 'H3') continue;
+        var j = i; while (j + 1 < kids.length && kids[j + 1].tagName === 'H3') j++;
+        if (j + 1 >= kids.length) break;
+        var g = document.createElement('div'); root.insertBefore(g, kids[i]);
+        for (var k = i; k <= j + 1; k++) g.appendChild(kids[k]);
+        i = j + 1;
+      }
+      root.classList.add('stage');
+    })
+    /* Befund 4: Schriften erst laden, wenn die Bühne im DOM steht */
+    .then(function () { return Promise.all(['400', '600', '700'].map(function (w) { return document.fonts.load(w + ' 10px Montserrat'); })).catch(function () {}); })
+    .then(function () { return document.fonts && document.fonts.ready ? document.fonts.ready : null; })
+    .then(function () {
+      var doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
+      var MM = 186 / 703, PAGE = 273, y = 0, chain = Promise.resolve();
+      Array.prototype.slice.call(root.children).forEach(function (el) {
+        chain = chain.then(function () { return window.html2canvas(el, { scale: 2, backgroundColor: '#ffffff', logging: false, windowWidth: 703 }); })
+          .then(function (cv) {
+            if (!cv.width || !cv.height) return;
+            var wmm = cv.width / 2 * MM, hmm = cv.height / 2 * MM;
+            if (y > 0 && y + hmm > PAGE) { doc.addPage(); y = 0; }
+            if (hmm <= PAGE) { doc.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', 12, 12 + y, wmm, hmm); y += hmm + 1.5; cv.width = cv.height = 0; return; }
+            /* Block höher als eine Seite: in Seitenstücke schneiden */
+            var sl = Math.floor(PAGE / hmm * cv.height), top = 0;
+            while (top < cv.height) {
+              var c2 = document.createElement('canvas'), hh = Math.min(sl, cv.height - top);
+              c2.width = cv.width; c2.height = hh; c2.getContext('2d').drawImage(cv, 0, top, cv.width, hh, 0, 0, cv.width, hh);
+              if (y > 0) { doc.addPage(); y = 0; }
+              doc.addImage(c2.toDataURL('image/jpeg', 0.92), 'JPEG', 12, 12, wmm, hh / cv.height * hmm);
+              y = hh / cv.height * hmm + 1.5; top += hh; c2.width = c2.height = 0;
+            }
+            cv.width = cv.height = 0;
+          });
+      });
+      return chain.then(function () { return doc; });
+    })
+    .then(function (doc) {
+      done();
+      if (key !== pdfKey()) { btn.disabled = false; btn.textContent = pdfFileLabel(); msg('Die Auswahl wurde geändert. Bitte neu erstellen.'); return; }
+      var blob = doc.output('blob'), file = null;
+      try { file = new File([blob], name, { type: 'application/pdf' }); } catch (e) {}
+      pdfFileDrop();
+      pdfFile = { key: key, file: file, url: URL.createObjectURL(blob), name: name, t: Date.now() };
+      /* Coach-PDF enthält Gesundheitsangaben: nach 3 Minuten verwerfen */
+      pdfFileTimer = setTimeout(function () { pdfFileDrop(); btn.textContent = pdfFileLabel(); link.textContent = ''; msg('Aus Datenschutzgründen verworfen. Bitte neu erstellen.'); }, 180000);
+      btn.disabled = false; btn.textContent = pdfFileLabel();
+      link.textContent = '';
+      if (!(file && navigator.canShare && navigator.canShare({ files: [file] }))) link.appendChild(h('a', { href: pdfFile.url, target: '_blank', rel: 'noopener', style: 'color:#4B8EF0', text: 'PDF öffnen' }));
+      msg('PDF fertig (' + Math.round(blob.size / 1024) + ' KB). Jetzt „' + btn.textContent + '“ antippen.');
+    })
+    .catch(function (e) { done(); pdfFileDrop(); btn.disabled = false; btn.textContent = pdfFileLabel(); msg('PDF konnte nicht erstellt werden (' + (e && e.message || e) + '). Alternativ „Drucken“ nutzen.'); });
+}
 function pdfCard(list, sel) {
   var card = h('div', { class: 'card' }, h('b', { text: 'PDF erstellen' }));
   if (!sel || !list.length) { card.appendChild(h('div', { class: 'sub', style: 'margin-top:6px', text: 'Dafür oben einen einzelnen Spieler wählen.' })); return card; }
@@ -950,8 +1053,11 @@ function pdfCard(list, sel) {
   if (pdfO.scope === 'week') row.appendChild(opt('Woche', arr.map(function (e) { return [weekKey(e), 'Woche ' + wk(e) + ' · ' + fmtD(e.exportiert)]; }), 'week'));
   var ta = h('textarea', { placeholder: pdfO.variant === 'coach' ? 'Coach-Notiz (optional, erscheint im PDF)' : 'Dein Feedback an den Spieler (optional, erscheint im PDF)', 'aria-label': 'Text im PDF', maxlength: 800, style: 'margin-top:8px;min-height:70px', oninput: function () { pdfO.text = ta.value; } }); ta.value = pdfO.text;
   card.appendChild(row); card.appendChild(ta);
-  card.appendChild(h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'btn pri', type: 'button', text: 'PDF erstellen / Drucken', onclick: function () { doPrint(list); } })));
-  card.appendChild(h('div', { class: 'sub', style: 'margin-top:8px', text: 'Es öffnet sich der Druckdialog. Dort „Als PDF sichern“ bzw. „PDF speichern“ wählen. ' + (pdfO.variant === 'spieler' ? 'Das Spieler-PDF enthält keine Beschwerden-Angaben.' : 'Das Coach-PDF enthält Gesundheitsangaben und ist nur für dich.') }));
+  var fInfo = h('div', { class: 'sub', style: 'margin-top:8px', role: 'status' }), fLink = h('span', { style: 'font-size:13px;font-weight:700;margin-left:10px' });
+  var fBtn = h('button', { class: 'btn pri', type: 'button', text: pdfFileLabel(), onclick: function () { pdfFileClick(list, fBtn, fInfo, fLink); } });
+  card.appendChild(h('div', { class: 'row', style: 'margin-top:8px;flex-wrap:wrap' }, fBtn, h('button', { class: 'btn', type: 'button', text: 'Drucken', onclick: function () { doPrint(list); } }), fLink));
+  card.appendChild(fInfo);
+  card.appendChild(h('div', { class: 'sub', style: 'margin-top:8px', text: 'Handy und App: „PDF als Datei erstellen“, danach „PDF teilen“ (in Dateien sichern oder per WhatsApp senden). Laptop: „Drucken“, dort „Als PDF sichern“ wählen. ' + (pdfO.variant === 'spieler' ? 'Das Spieler-PDF enthält keine Beschwerden-Angaben.' : 'Das Coach-PDF enthält Gesundheitsangaben und ist nur für dich.') }));
   return card;
 }
 function weekInput(e) {
@@ -968,6 +1074,7 @@ function issueBanners() {
   });
 }
 function render() {
+  if (!pdfBusy && pdfFile) pdfFileDrop();
   var app = document.getElementById('app'); app.textContent = '';
   var out = [h('div', { class: 'logo' }, 'PERFORM', h('span', { text: '.' }), h('small', { text: 'AUSWERTUNG' })),
     h('h1', { text: 'Spieler-Rückmeldungen' }),
