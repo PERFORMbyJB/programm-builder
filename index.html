@@ -77,6 +77,16 @@ header {
 .folder-head .fc { font-weight:700; opacity:.8; }
 .folder-head .fa { color:var(--accent2); }
 .prog-item.in-folder { margin-left:8px; }
+.prog-item { user-select:none; -webkit-user-select:none; }
+.prog-grip { color:var(--text2); opacity:.45; font-size:13px; cursor:grab; padding:6px 2px; touch-action:none; flex:none; line-height:1; }
+.prog-item:hover .prog-grip { opacity:.9; }
+.folder-head .fe { opacity:0; background:none; border:none; color:var(--text2); cursor:pointer; font-size:12px; padding:2px 5px; border-radius:4px; }
+.folder-head:hover .fe, .folder-head:focus-within .fe { opacity:1; }
+.folder-head .fe:hover { color:var(--text); background:var(--bg); }
+@media (pointer:coarse) { .folder-head .fe { opacity:.8; } .prog-grip { opacity:.8; padding:10px 4px; } }
+.pd-over { background:var(--accent3) !important; color:#0f1218 !important; }
+.pd-new { border:1px dashed var(--border); margin-top:10px; justify-content:center; }
+.prog-item.pd-src { opacity:.35; }
 .prog-item {
   padding:11px 13px; border-radius:9px; cursor:pointer; margin-bottom:4px;
   border:1px solid transparent; transition:all .15s;
@@ -877,6 +887,105 @@ function autoFolders() {
   save(); render(); updateMetaDatalists();
 }
 
+// Ordner umbenennen: gilt für alle Programme im Ordner. Leerer Name = Ordner auflösen (Programme bleiben erhalten).
+function renameFolder(f) {
+  if (!f) return;
+  const n = programs.filter(p => p.folder === f).length;
+  const v = prompt('Neuer Name für den Ordner „' + f + '“ (' + n + ' Programme).\n\nLeer lassen = Ordner auflösen, die Programme bleiben erhalten.', f);
+  if (v === null) return;
+  const name = v.trim().slice(0, 40);
+  if (name === f) return;
+  if (!name) { if (!confirm('Ordner „' + f + '“ auflösen? Die ' + n + ' Programme landen unter „Ohne Ordner“.')) return; }
+  else if (programs.some(p => p.folder === name) && !confirm('Einen Ordner „' + name + '“ gibt es schon. Beide zusammenführen?')) return;
+  programs.forEach(p => { if (p.folder === f) p.folder = name; });
+  const ci = SIDE.closed.indexOf(f); if (ci >= 0) { SIDE.closed.splice(ci, 1); if (name && SIDE.closed.indexOf(name) < 0) SIDE.closed.push(name); saveSide(); }
+  save(); render(); updateMetaDatalists();
+}
+
+// ── Drag & Drop in der Programmliste: Programm auf einen Ordner ziehen ──
+let pd = null, pdJust = 0;
+function pdStart(e, i) {
+  if (pd || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  if (e.target.closest && e.target.closest('.prog-item-del')) return;
+  const grip = e.target.closest && e.target.closest('.prog-grip');
+  if (e.pointerType !== 'mouse' && !grip) return; // Touch: nur am Griff ziehen, sonst scrollt die Liste
+  if (grip) { e.preventDefault(); try { grip.setPointerCapture(e.pointerId); } catch (x) {} }
+  pd = { i, x0: e.clientX, y0: e.clientY, active: false, drop: undefined, ghost: null, zone: null, raf: 0, speed: 0 };
+  document.addEventListener('pointermove', pdMove, { passive: false });
+  document.addEventListener('pointerup', pdEnd);
+  document.addEventListener('pointercancel', pdCancel);
+  document.addEventListener('keydown', pdKey);
+  window.addEventListener('blur', pdCancel);
+}
+function pdMove(e) {
+  if (!pd) return;
+  if (!pd.active) {
+    if (Math.hypot(e.clientX - pd.x0, e.clientY - pd.y0) < 5) return;
+    pd.active = true;
+    const p = programs[pd.i]; if (!p) { pdCancel(); return; }
+    pd.ghost = document.createElement('div'); pd.ghost.className = 'dnd-ghost'; pd.ghost.textContent = '⠿ ' + (p.name || 'Programm');
+    document.body.appendChild(pd.ghost);
+    const list = document.getElementById('prog-list');
+    pd.zone = document.createElement('div'); pd.zone.className = 'folder-head pd-new'; pd.zone.dataset.new = '1'; pd.zone.textContent = '＋ Neuer Ordner';
+    if (programs.some(q => q.folder) && !list.querySelector('.folder-head[data-f=""]')) {
+      pd.zone0 = document.createElement('div'); pd.zone0.className = 'folder-head pd-new'; pd.zone0.dataset.f = ''; pd.zone0.textContent = 'Ohne Ordner';
+      list.appendChild(pd.zone0);
+    }
+    list.appendChild(pd.zone);
+    const src = list.querySelector('.prog-item[data-pi="' + pd.i + '"]'); if (src) src.classList.add('pd-src');
+  }
+  e.preventDefault();
+  pd.px = e.clientX; pd.py = e.clientY;
+  pd.ghost.style.left = (e.clientX + 12) + 'px'; pd.ghost.style.top = (e.clientY + 8) + 'px';
+  pdTarget(e.clientX, e.clientY);
+  const r = document.getElementById('prog-list').getBoundingClientRect(), edge = 50;
+  pd.speed = e.clientX >= r.left - 20 && e.clientX <= r.right + 20 ? (e.clientY < r.top + edge ? -Math.ceil((r.top + edge - e.clientY) / 4) : e.clientY > r.bottom - edge ? Math.ceil((e.clientY - (r.bottom - edge)) / 4) : 0) : 0;
+  if (pd.speed && !pd.raf) pd.raf = requestAnimationFrame(pdScroll);
+}
+function pdScroll() {
+  if (!pd) return; pd.raf = 0; if (!pd.speed) return;
+  document.getElementById('prog-list').scrollBy(0, pd.speed); pdTarget(pd.px, pd.py);
+  pd.raf = requestAnimationFrame(pdScroll);
+}
+function pdTarget(x, y) {
+  document.querySelectorAll('.pd-over').forEach(el => el.classList.remove('pd-over'));
+  pd.drop = undefined;
+  const el = document.elementFromPoint(x, y); if (!el || !el.closest) return;
+  const head = el.closest('.folder-head'), item = el.closest('.prog-item');
+  if (head && head.dataset.new) { head.classList.add('pd-over'); pd.drop = { neu: true }; return; }
+  if (head && head.closest('#prog-list')) { head.classList.add('pd-over'); pd.drop = { f: head.dataset.f }; return; }
+  if (item && item.closest('#prog-list') && Number(item.dataset.pi) !== pd.i) { item.classList.add('pd-over'); pd.drop = { f: item.dataset.pf || '' }; }
+}
+function pdClean() {
+  if (!pd) return;
+  cancelAnimationFrame(pd.raf);
+  pd.ghost && pd.ghost.remove(); pd.zone && pd.zone.remove(); pd.zone0 && pd.zone0.remove();
+  document.querySelectorAll('.pd-over').forEach(el => el.classList.remove('pd-over'));
+  document.querySelectorAll('.pd-src').forEach(el => el.classList.remove('pd-src'));
+  document.removeEventListener('pointermove', pdMove); document.removeEventListener('pointerup', pdEnd);
+  document.removeEventListener('pointercancel', pdCancel); document.removeEventListener('keydown', pdKey); window.removeEventListener('blur', pdCancel);
+}
+function pdCancel() { if (pd && pd.active) pdJust = Date.now(); pdClean(); pd = null; }
+function pdKey(e) { if (e.key === 'Escape') pdCancel(); }
+function pdEnd() {
+  if (!pd) return;
+  const a = pd.active, d = pd.drop, i = pd.i;
+  pdClean(); pd = null;
+  if (!a) return;
+  pdJust = Date.now();
+  if (d === undefined) return;
+  const p = programs[i]; if (!p) return;
+  let f = d.f;
+  if (d.neu) {
+    const v = prompt('Name des neuen Ordners für „' + p.name + '“ (z. B. Spielername):', '');
+    if (v === null || !v.trim()) return;
+    f = v.trim().slice(0, 40);
+  }
+  if ((p.folder || '') === f) return;
+  p.folder = f;
+  save(); render(); updateMetaDatalists();
+}
+
 function renderSidebar() {
   const list = document.getElementById('prog-list');
   const COLORS = {'Explosiveness':'#f59e0b','Reactivity':'#06b6d4','Force Transfer':'#8b5cf6','ORM':'#ec4899','Allgemein':'#3b82f6','Athletik':'#22c55e','Reha':'#f97316'};
@@ -904,7 +1013,8 @@ function renderSidebar() {
   if (!items.length) { list.innerHTML = '<div class="sidebar-empty">Kein Programm gefunden.<br>Suche oder Kategorie-Filter ändern.</div>'; return; }
 
   const row = ({ p, i }, inFolder) =>
-    `<div class="prog-item${i===activeProg?' active':''}${inFolder?' in-folder':''}" onclick="selectProg(${i})">
+    `<div class="prog-item${i===activeProg?' active':''}${inFolder?' in-folder':''}" data-pi="${i}" data-pf="${esc(p.folder || '')}" onpointerdown="pdStart(event,${i})" onclick="if(Date.now()-pdJust>120)selectProg(${i})">
+      <span class="prog-grip" title="Ziehen, um in einen Ordner zu verschieben" aria-hidden="true">⠿</span>
       <div class="prog-item-dot" style="background:${COLORS[p.category]||'#3b82f6'}"></div>
       <div class="prog-item-info">
         <div class="prog-item-name">${esc(p.name)}</div>
@@ -922,7 +1032,7 @@ function renderSidebar() {
   list.innerHTML = names.map(f => {
     const its = groups.get(f), open = filtered || SIDE.closed.indexOf(f) < 0, hasActive = its.some(it => it.i === activeProg);
     return `<div class="folder-head" role="button" tabindex="0" aria-expanded="${open}" data-f="${esc(f)}" onclick="toggleFolder(this.dataset.f)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleFolder(this.dataset.f)}">
-      <span>${open ? '▾' : '▸'}</span><span class="fn">${f ? '📁 ' + esc(f) : 'Ohne Ordner'}</span>${!open && hasActive ? '<span class="fa">●</span>' : ''}<span class="fc">${its.length}</span></div>` +
+      <span>${open ? '▾' : '▸'}</span><span class="fn">${f ? '📁 ' + esc(f) : 'Ohne Ordner'}</span>${!open && hasActive ? '<span class="fa">●</span>' : ''}${f ? '<button type="button" class="fe" title="Ordner umbenennen" aria-label="Ordner umbenennen" onclick="event.stopPropagation();renameFolder(this.closest(\'.folder-head\').dataset.f)" onkeydown="event.stopPropagation()">✎</button>' : ''}<span class="fc">${its.length}</span></div>` +
       (open ? its.map(it => row(it, true)).join('') : '');
   }).join('');
 }
