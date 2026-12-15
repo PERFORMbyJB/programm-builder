@@ -220,7 +220,7 @@ function normPlan(c) {
     if (c.status === 'abgeschlossen') { step = 8; end = 'abgeschlossen'; } else if (c.status === 'Coaching-Interesse') { step = 8; end = 'coaching'; } else step = 5;
   }
   var dk = c.docs && typeof c.docs === 'object' ? c.docs : {};
-  var e = { id: str(c.id, 40) || uid(), name: str(c.name, 80), weg: weg, step: step, dates: dates, source: str(c.source, 120), klaer: c.klaer === true, u18: c.u18 === true,
+  var e = { id: str(c.id, 40) || uid(), name: str(c.name, 80), weg: weg, step: step, dates: dates, source: str(c.source, 120), klaer: c.klaer === true, u18: c.u18 === true, test: ['self', 'check'].indexOf(c.test) >= 0 ? c.test : '',
     docs: { fb: dk.fb === true, an: dk.an === true, bv: dk.bv === true, el: dk.el === true },
     inv: objArr(c.inv).slice(-60).map(function (x) { return { nr: str(x.nr, 40), date: isoOk(x.date) ? x.date : '', paid: isoOk(x.paid) ? x.paid : '' }; }).filter(function (x) { return x.nr || x.date || x.paid; }),
     hist: objArr(c.hist).slice(-20).map(function (x) { return { d: isoOk(x.d) ? x.d : '', t: str(x.t, 160) }; }).filter(function (x) { return x.t; }),
@@ -498,8 +498,10 @@ var WEG = { A: 'Plan 59 €', B: '1:1-Coaching' }, WEG_CAT = { A: PLAN_CAT, B: '
 var AUTO = {
   A1: [{ fk: 'A1n', t: 'Fragebogen nachfassen', d: 3, done: 2 }],
   A3: [{ fk: 'A3z', t: 'Zahlung prüfen', d: 7, done: 4 }],
-  A4: [{ fk: 'A4p', t: 'Plan liefern', wd: 2, done: 5 }],
-  A5: [{ fk: 'ck3', ck: 3, t: 'Check-in Woche 3', d: 21, done: 6 }, { fk: 'ck6', ck: 6, t: 'Abschluss Woche 6', d: 42, done: 7 }],
+  A4: [{ fk: 'A4p', t: 'Plan liefern', wd: 2, done: 5 }, { fk: 'Ts', test: 1, ts: { self: 'Starttest: Selbsttest-Link schicken', check: 'Starttest: Einzelcheck-Termin ausmachen' }, d: 0, same: true, done: 5 }],
+  A5: [{ fk: 'ck3', ck: 3, t: 'Check-in Woche 3', d: 21, done: 6 }, { fk: 'ck6', ck: 6, t: 'Abschluss Woche 6', d: 42, done: 7 },
+    { fk: 'Tr', test: 1, ts: { self: 'Re-Test erinnern (Selbsttest)', check: 'Re-Test: Einzelcheck-Termin ausmachen' }, d: 35, done: 7 },
+    { fk: 'Tw', test: 1, ts: { self: 'Re-Test auswerten, Report schicken', check: 'Re-Test auswerten, Report schicken' }, d: 46, done: 8 }],
   B1: [{ fk: 'B1n', t: 'Nachfassen', d: 3, done: 2 }],
   B3: [{ fk: 'B3s', t: 'Zusage-Mail + Anamnese + Vereinbarung senden', d: 0, same: true, done: 4 }, { fk: 'B3u', t: 'Unterlagen prüfen', d: 5, done: 4 }],
   B5: [{ fk: 'B5z', t: 'Zahlung prüfen', d: 7, done: 6 }]
@@ -507,8 +509,8 @@ var AUTO = {
 var DONE_AT = {};
 Object.keys(AUTO).forEach(function (k) { AUTO[k].forEach(function (s) { DONE_AT[s.fk] = s.done; }); });
 var REC = { Bw: 'Montags-Rückmeldung da? → Plan anpassen', Bm: 'Rechnung', Br: 'Re-Test' };
-var TASK_TPL = { Bw: 'ab-bw', A1n: 'ab-a1n', A3z: 'ab-zr', A4p: 'ab-pdf', ck3: 'ab-a6', ck6: 'ab-a7', B1n: 'ab-b1n', B3s: 'ab-b3', B3u: 'ab-b3n', B5z: 'ab-zr', Bm: 'ab-b5', Br: 'ab-b6' };
-var STEP_TPL = { A1: ['ab-a1u', 'ab-a1e', 'ab-a1', 'ab-a1n'], A2: ['ab-a2k'], A3: ['ab-a3', 'ab-zr'], A4: ['ab-pdf'], A5: ['ab-a5'], A6: ['ab-a6'], A7: ['ab-a7'],
+var TASK_TPL = { Ts: 'ab-ts', Tr: 'ab-tr', Tw: 'ab-tw', Bw: 'ab-bw', A1n: 'ab-a1n', A3z: 'ab-zr', A4p: 'ab-pdf', ck3: 'ab-a6', ck6: 'ab-a7', B1n: 'ab-b1n', B3s: 'ab-b3', B3u: 'ab-b3n', B5z: 'ab-zr', Bm: 'ab-b5', Br: 'ab-b6' };
+var STEP_TPL = { A1: ['ab-a1u', 'ab-a1e', 'ab-a1', 'ab-a1n'], A2: ['ab-a2k'], A3: ['ab-a3', 'ab-zr'], A4: ['ab-pdf', 'ab-ts'], A5: ['ab-a5'], A6: ['ab-a6', 'ab-tr'], A7: ['ab-a7', 'ab-tr', 'ab-tw'],
   B1: ['ab-b1', 'ab-b1n'], B2: ['ab-b2'], B3: ['ab-b3', 'ab-b3n'], B5: ['ab-b5', 'ab-zr'], B6: ['ab-b6'], B7: ['ab-b7', 'ab-bw'], B8: ['ab-b8'] };
 // #n = eigene WhatsApp-Nummer, damit „In WhatsApp senden“ direkt an Justus geht (Kundendaten stehen nie im Link)
 var PB = 'https://performbyjb.github.io/programm-builder/', WAN = '#n=491605951455';
@@ -600,6 +602,21 @@ var FLOW_TPL = [
     'Falls du gerade Beschwerden hast, klären wir vorher, ob eine Freigabe von Arzt oder Physio nötig ist. Das Coaching ersetzt keine medizinische Behandlung.', '',
     'Bei Fragen melde dich jederzeit.', '',
     'Viele Grüße', 'Justus', 'PERFORM. · perform.by.jb@gmail.com · WhatsApp 0160 5951455'].join('\n') },
+  { id: 'ab-ts', title: 'Plan · Starttest (Selbsttest / Einzelcheck)', text: [
+    'Hey [Name], die Zahlung ist da, danke! Damit dein Plan zu dir passt, machen wir vorher den Starttest.', '',
+    'Selbsttest (ca. 30 Min.): Anleitung und Eingabe hier: ' + ST,
+    'Schick mir danach die Werte und die Sprungvideos als Dokument per WhatsApp (sonst komprimiert WhatsApp sie). Videos bitte in normaler Geschwindigkeit, keine Zeitlupe.', '',
+    'Einzelcheck mit mir: Dann machen wir einen Termin aus, schreib mir deine Wunschtage.', '',
+    'Nur testen, wenn du beschwerdefrei bist. Schmerz = sofort Stopp. Sobald ich deine Werte habe, erstelle ich deinen Plan.'].join('\n') },
+  { id: 'ab-tr', title: 'Plan · Re-Test Woche 6 (Erinnerung)', text: [
+    'Hey [Name], in einer Woche sind deine 6 Wochen um. Zeit für den Re-Test!', '',
+    'Gleicher Ablauf wie am Start: ' + ST, '',
+    'Bitte unter gleichen Bedingungen: gleiches Aufwärmen, gleicher Boden, gleiche Schuhe, gleiche Box, gleiche Aufnahme-Einstellung. Werte und Videos (als Dokument) schickst du mir wieder per WhatsApp.', '',
+    'Nur testen, wenn du beschwerdefrei bist. Schmerz = sofort Stopp.'].join('\n') },
+  { id: 'ab-tw', title: 'Plan · Re-Test ausgewertet', text: [
+    'Hey [Name], dein Re-Test ist ausgewertet, hier ist dein Report im Vergleich zum Start.', '',
+    'Wichtig zur Einordnung: Unterschiede unter ca. 5 % liegen im Bereich der normalen Messschwankung.', '',
+    'Wie geht es weiter? Ein neuer Plan auf Basis deiner Werte oder das 1:1-Coaching mit laufender Anpassung. Sag mir, was dich mehr anspricht.'].join('\n') },
   { id: 'ab-b3n', title: '1:1 B3 · Unterlagen erinnern', text: 'Hey [Name], kurze Erinnerung: Mir fehlen noch [Fragebogen / Anamnese / Vereinbarung]. Sobald alles da ist, können wir starten. Brauchst du Hilfe beim Ausfüllen?' },
   { id: 'ab-b5', title: '1:1 B5 · Rechnung Monat', text: [
     'Hey [Name], anbei die Rechnung für deinen nächsten Coaching-Monat ([Datum] bis [Datum]) über 150 € als PDF (Kleinunternehmer, keine MwSt.).', '',
@@ -625,6 +642,7 @@ var FLOW_TPL = [
     'Und eine Bitte: Schreib mir 2–3 Sätze, wie du das Coaching fandest. Bevor ich etwas davon zeige, frage ich dich.'].join('\n') }
 ];
 
+var TESTN = { self: 'Selbsttest + Re-Test', check: 'Einzelcheck + Re-Test' };
 function fkWeg(fk) { return fk.charAt(0) === 'B' ? 'B' : 'A'; }
 function stepName(weg, s) { return weg + s + ' · ' + STEPS[weg][s - 1]; }
 function firstName(n) { return String(n || '').trim().split(/\s+/)[0] || ''; }
@@ -641,7 +659,7 @@ function paidOk(e) { var i = lastInv(e); return !!(i && i.paid); }
 function syncLegacy(e) { e.date = e.dates.A5 || e.dates.A1 || e.dates.B1 || e.date; e.status = e.step < 8 ? 'aktiv' : e.end === 'coaching' ? 'Coaching-Interesse' : 'abgeschlossen'; }
 
 function mkTask(e, spec, due, prev) {
-  var t = normTask({ id: uid(), title: spec.t + ' · ' + e.name, due: due, done: false, group: WEG_CAT[e.weg], note: '', plan: e.id, fk: spec.fk, ck: spec.ck || 0, prev: prev || '' });
+  var t = normTask({ id: uid(), title: (spec.ts ? spec.ts[e.test || 'self'] : spec.t) + ' · ' + e.name, due: due, done: false, group: WEG_CAT[e.weg], note: '', plan: e.id, fk: spec.fk, ck: spec.ck || 0, prev: prev || '' });
   state.tasks.push(t); return t;
 }
 function settleTasks(e) {
@@ -653,6 +671,7 @@ function settleTasks(e) {
 function dropOpen(e) { state.tasks = state.tasks.filter(function (t) { return !(t.plan === e.id && !t.done); }); }
 function createAuto(e, base) {
   (AUTO[e.weg + e.step] || []).forEach(function (s) {
+    if (s.test && !e.test) return;
     if (state.tasks.some(function (t) { return t.plan === e.id && t.fk === s.fk && !t.done; })) return;
     mkTask(e, s, s.same ? base : s.wd ? addWD(base, s.wd) : wkShift(addDays(base, s.d)));
   });
@@ -669,6 +688,19 @@ function ensureRec(e, prevId) {
     else if (k === 'Bw') { due = addDays(last || start, last ? 1 : 5); while (parse(due).getDay() !== 2) due = addDays(due, 1); while (due < today()) due = addDays(due, 7); }
     else { due = addDays(last || start, 56); while (due < today()) due = addDays(due, 7); due = wkShift(due); }
     mkTask(e, { fk: k, t: title }, due, prevId);
+  });
+}
+// Testung nachträglich gewählt: Test-To-dos der schon erreichten Schritte nachlegen
+function ensureTests(e) {
+  if (e.weg !== 'A' || !e.test || e.step >= 8) return;
+  [['A4', 4], ['A5', 5]].forEach(function (x) {
+    var base = e.dates[x[0]]; if (!base || e.step < x[1]) return;
+    (AUTO[x[0]] || []).forEach(function (sp) {
+      if (!sp.test || sp.done <= e.step) return;
+      if (state.tasks.some(function (t) { return t.plan === e.id && t.fk === sp.fk; })) return;
+      var due = sp.same ? base : wkShift(addDays(base, sp.d)); if (due < today()) due = today();
+      mkTask(e, sp, due);
+    });
   });
 }
 function goStep(e, step, date) {
@@ -727,9 +759,9 @@ function setKlaer(e, on) { var snap = snapshot(); e.klaer = on; ensureRec(e); ch
 function repairAuto(e) {
   if (e.klaer || e.step >= 8) return;
   var has = function (fk) { return state.tasks.some(function (t) { return t.plan === e.id && t.fk === fk; }); };
-  if (e.weg === 'A' && (e.step === 5 || e.step === 6) && e.dates.A5) AUTO.A5.forEach(function (sp) { if (sp.done > e.step && !has(sp.fk)) mkTask(e, sp, wkShift(addDays(e.dates.A5, sp.d))); });
+  if (e.weg === 'A' && (e.step === 5 || e.step === 6) && e.dates.A5) AUTO.A5.forEach(function (sp) { if (sp.done > e.step && !has(sp.fk) && (!sp.test || e.test)) mkTask(e, sp, wkShift(addDays(e.dates.A5, sp.d))); });
   var base = e.dates[e.weg + e.step];
-  if (base) (AUTO[e.weg + e.step] || []).forEach(function (sp) { if (sp.done > e.step && !has(sp.fk)) mkTask(e, sp, sp.same ? base : sp.wd ? addWD(base, sp.wd) : wkShift(addDays(base, sp.d))); });
+  if (base) (AUTO[e.weg + e.step] || []).forEach(function (sp) { if (sp.done > e.step && !has(sp.fk) && (!sp.test || e.test)) mkTask(e, sp, sp.same ? base : sp.wd ? addWD(base, sp.wd) : wkShift(addDays(base, sp.d))); });
 }
 function armBtn(cls, label, run) {
   var armed = false, b = h('button', { class: cls, type: 'button', text: label });
@@ -764,16 +796,18 @@ function editEntry(e, weg) {
   var fields = [{ key: 'name', label: 'Name', type: 'text', req: true, ph: 'Spieler', cap: 'words', hint: 'Keine Gesundheitsdaten, Beschwerden oder Diagnosen. Dafür gibt es nur das Flag „Klärung offen“.' }];
   if (isNew) fields.push({ key: 'date', label: 'Anfrage am', type: 'date', req: true, chips: [{ l: 'Heute', n: 0 }, { l: 'Gestern', n: -1 }] });
   fields.push({ key: 'source', label: 'Quelle („Woher kennst du mich?“)', type: 'text', chips: SOURCES });
+  if (weg === 'A') fields.push({ key: 'test', label: 'Testung', type: 'choice', cols: 1, options: [{ v: '', l: 'Keine (nur Broad Jump kostenlos)' }, { v: 'self', l: 'Selbsttest am Start + Re-Test nach 6 Wochen' }, { v: 'check', l: 'Einzelcheck mit Justus am Start + Re-Test' }], hint: 'Legt To-dos für Starttest (nach Zahlung) und Re-Test (Woche 5–6) an.' });
   if (weg === 'B') fields.push({ key: 'u18', label: 'Unter 18?', type: 'choice', cols: 2, options: [{ v: '0', l: 'Nein' }, { v: '1', l: 'Ja (Eltern)' }] });
-  openSheet({ title: isNew ? (weg === 'A' ? 'Neue Plan-Anfrage' : 'Neue 1:1-Anfrage') : e.name, values: e ? { name: e.name, source: e.source, u18: e.u18 ? '1' : '0' } : { date: today(), u18: '0' }, fields: fields,
+  openSheet({ title: isNew ? (weg === 'A' ? 'Neue Plan-Anfrage' : 'Neue 1:1-Anfrage') : e.name, values: e ? { name: e.name, source: e.source, u18: e.u18 ? '1' : '0', test: e.test || '' } : { date: today(), u18: '0', test: '' }, fields: fields,
     onSave: function (v) {
       if (isNew) {
-        var n = normPlan({ id: uid(), name: v.name, weg: weg, step: 1, dates: {}, source: v.source, u18: v.u18 === '1' });
+        var n = normPlan({ id: uid(), name: v.name, weg: weg, step: 1, dates: {}, source: v.source, u18: v.u18 === '1', test: v.test });
         var dup = state.planKunden.filter(function (x) { return x.name.toLowerCase() === n.name.toLowerCase(); })[0];
         state.planKunden.push(n); goStep(n, 1, isoOk(v.date) ? v.date : today()); changed();
         toast(dup ? 'Achtung: ' + n.name + ' gibt es schon (' + WEG[dup.weg] + '). Ein Interessent, ein Weg: besser dort „Weg wechseln“.' : n.name + ': ' + stepName(weg, 1) + '. To-do angelegt.'); return;
       }
       var old = e.name; e.name = str(v.name, 80) || old; e.source = str(v.source, 120); if (weg === 'B') e.u18 = v.u18 === '1';
+      if (weg === 'A') { e.test = ['self', 'check'].indexOf(v.test) >= 0 ? v.test : ''; ensureTests(e); }
       renameTasks(e, old); changed();
     } });
 }
@@ -785,13 +819,14 @@ function invSheet(e) {
 }
 function flowSheet(e) {
   var other = e.weg === 'A' ? 'B' : 'A', nodes = [];
-  nodes.push(h('div', { class: 'meta', text: WEG[e.weg] + (e.u18 ? ' · unter 18 (Eltern)' : '') + (e.source ? ' · Quelle: ' + e.source : '') }));
+  nodes.push(h('div', { class: 'meta', text: WEG[e.weg] + (e.u18 ? ' · unter 18 (Eltern)' : '') + (e.source ? ' · Quelle: ' + e.source : '') + (e.test ? ' · ' + TESTN[e.test] : '') }));
   nodes.push(h('button', { class: 'btn' + (e.klaer ? ' pri' : ''), type: 'button', style: 'width:100%;margin-top:12px', text: e.klaer ? 'Freigabe da: Klärung beenden' : 'Klärung offen setzen (stoppt den Ablauf)', onclick: function () { closeSheet(); setKlaer(e, !e.klaer); } }));
   nodes.push(h('h2', { text: 'Ablauf' }));
   nodes.push(h('div', { class: 'card quiet' }, STEPS[e.weg].map(function (nm, i) {
     var s = i + 1, d = e.dates[e.weg + s], cur = s === e.step;
     return h('div', { class: 'kv' }, h('span', { style: cur ? 'color:var(--acc);font-weight:700' : (s > e.step ? 'color:var(--dim)' : ''), text: e.weg + s + ' ' + nm }), h('b', { text: d ? fmtS(d) + d.slice(2, 4) : (cur ? 'aktuell' : '–') }));
   })));
+  if (e.weg === 'A' && e.test) nodes.push(h('div', { class: 'note', text: 'Testung: Starttest nach A4 (vor dem Plan), Re-Test erinnern ca. Tag 35, auswerten ca. Tag 46. Ein bezahlter Test wird angerechnet, wenn er höchstens 4 Wochen alt ist.' }));
   if (e.weg === 'B' && e.step === 7) nodes.push(h('div', { class: 'note', text: 'Kündigung: monatlich, 7 Tage vor Ende des Coaching-Monats (Monat läuft ab Startdatum).' }));
   nodes.push(h('h2', { text: 'Rechnungen · ' + e.inv.length }));
   e.inv.slice().reverse().forEach(function (i) {
@@ -817,7 +852,7 @@ function flowCard(e) {
   var open = state.tasks.filter(function (x) { return x.plan === e.id && !x.done && x.due; }).sort(function (a, b) { return a.due < b.due ? -1 : 1; })[0];
   var d = e.dates[e.weg + e.step];
   var body = [h('div', { class: 'title', text: e.name }),
-    h('div', { class: 'meta', text: (d ? 'seit ' + fmt(d) : '') + (e.source ? (d ? ' · ' : '') + 'Quelle: ' + e.source : '') + (e.u18 ? ' · unter 18' : '') }),
+    h('div', { class: 'meta', text: (d ? 'seit ' + fmt(d) : '') + (e.source ? (d ? ' · ' : '') + 'Quelle: ' + e.source : '') + (e.u18 ? ' · unter 18' : '') + (e.test ? ' · ' + TESTN[e.test] : '') }),
     open ? h('div', { class: 'meta' + (open.due < t ? ' red' : open.due === t ? ' amber' : ''), text: 'Nächstes To-do: ' + open.title.split(' · ')[0] + ', ' + fmt(open.due) + ' (' + rel(open.due) + ')' }) : null,
     e.klaer ? h('div', { class: 'meta amber', text: 'Klärung offen · Ablauf gestoppt' }) : null,
     e.step === 8 && e.end === 'coaching' ? h('div', { class: 'meta amber', text: 'Coaching-Interesse' }) : null];
