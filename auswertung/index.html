@@ -987,6 +987,22 @@ function pdfFileClick(list, btn, info, link) {
     .then(function () {
       buildReport(list, o).forEach(function (n) { if (Array.isArray(n)) n.forEach(function (m) { root.appendChild(m); }); else root.appendChild(n); });
       /* Überschrift(en) bleiben mit dem nächsten Block zusammen */
+      /* Große Blöcke in kleine Teile zerlegen, damit die Seiten gefüllt werden (Übungsraster: je Zeile mit 2 Karten, Tabellen: je 8 Zeilen mit Kopfzeile) */
+      Array.prototype.slice.call(root.children).forEach(function (el) {
+        if (el.classList.contains('exg') && el.children.length > 2) {
+          var cs = Array.prototype.slice.call(el.children);
+          for (var q = 0; q < cs.length; q += 2) { var r = el.cloneNode(false); r.appendChild(cs[q]); if (cs[q + 1]) r.appendChild(cs[q + 1]); root.insertBefore(r, el); }
+          root.removeChild(el);
+        } else if (el.tagName === 'TABLE' && el.tBodies[0] && el.tBodies[0].rows.length > 8) {
+          var rows = Array.prototype.slice.call(el.tBodies[0].rows);
+          for (var q2 = 0; q2 < rows.length; q2 += 8) {
+            var tt = el.cloneNode(false); if (el.tHead) tt.appendChild(el.tHead.cloneNode(true));
+            var tbd = document.createElement('tbody'); rows.slice(q2, q2 + 8).forEach(function (rw) { tbd.appendChild(rw); }); tt.appendChild(tbd);
+            root.insertBefore(tt, el);
+          }
+          root.removeChild(el);
+        }
+      });
       var kids = Array.prototype.slice.call(root.children);
       for (var i = 0; i < kids.length; i++) {
         if (kids[i].tagName !== 'H3') continue;
