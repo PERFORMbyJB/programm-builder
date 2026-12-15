@@ -285,14 +285,14 @@ function senden() {
 
   app.appendChild(h('h2', null, 'Schritt 2 · Videos senden'));
   app.appendChild(h('div', { class: 'card' },
-    h('p', null, h('b', null, 'Wichtig: als Dokument senden, nicht als normales Video. '), 'Sonst verkleinert WhatsApp die Videos und die Qualität reicht für die Auswertung nicht mehr.'),
+    h('p', null, h('b', null, 'Wichtig: als Dokument senden, nicht als normales Video. '), 'Sonst verkleinert WhatsApp die Videos und die Qualität reicht für die Auswertung nicht mehr. 4K-Videos sind groß (mehrere zehn MB pro Sprung): am besten im WLAN senden und die Videos kurz halten.'),
     h('p', null, h('b', null, 'iPhone: '), 'Chat mit Justus → + → Dokument → „Fotos & Videos auswählen“ → die 6 Videos markieren → senden.'),
     h('p', null, h('b', null, 'Android: '), 'Chat mit Justus → Büroklammer → Dokument → „Durchsuchen“ bzw. Dateien → Ordner DCIM/Kamera → Videos per langem Tippen markieren → senden.'),
     h('p', null, 'Alternative: alle 6 Videos in einen iCloud- oder Google-Drive-Ordner und den Link schicken.'),
     h('div', { class: 'row', style: 'margin-top:4px' }, h('a', { class: 'btn', href: WA, target: '_blank', rel: 'noopener', style: 'display:inline-flex;align-items:center;text-decoration:none' }, 'Chat mit Justus öffnen'))));
 
   app.appendChild(h('div', { class: 'card', style: 'margin-top:16px' },
-    h('p', { style: 'font-size:13px;color:var(--muted)' }, 'Deinen Report bekommst du nach der Auswertung per WhatsApp. Für einen späteren Re-Test die Werte hier löschen und unter gleichen Bedingungen neu testen.'),
+    h('p', { style: 'font-size:13px;color:var(--muted)' }, 'Deinen Report bekommst du nach der Auswertung per WhatsApp. Für einen späteren Re-Test die Werte hier löschen und unter gleichen Bedingungen neu testen: gleiche Box, gleicher Abstand und dieselbe Aufnahme-Einstellung (Auflösung, Bildrate).'),
     h('button', { class: 'btn danger', onclick: function () {
       if (!confirm('Alle Eingaben auf diesem Gerät löschen?')) return;
       lsDel(KEY); location.reload(); } }, 'Eingaben löschen')));
