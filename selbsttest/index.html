@@ -70,7 +70,7 @@ input.bad{border-color:var(--red)}
 
 var KEY = 'perform_selbsttest_v1';
 var WA = 'https://wa.me/491605951455';
-var FPS = ['', '240 Bilder/s', '120 Bilder/s', 'weiß ich nicht'];
+var FPS = ['', '4K, 60 Bilder/s', '4K, 30 Bilder/s', '1080p, 60 Bilder/s', '1080p, 30 Bilder/s', 'weiß ich nicht'];
 
 /* ───────── Helfer ───────── */
 function h(tag, props) {
@@ -131,7 +131,7 @@ function check() {
   if (!clean(S.name, 40)) p.push('Vorname fehlt.');
   if (!fmtD(S.datum)) p.push('Datum fehlt.');
   if (!/^\d{2,3}$/.test(String(S.box).trim())) p.push('Boxhöhe in cm eintragen.');
-  if (!S.fps) p.push('Zeitlupe auswählen (Bildrate).');
+  if (!S.fps) p.push('Aufnahme-Einstellung auswählen (Auflösung, Bildrate).');
   ['slsL', 'slsR', 'slhbL', 'slhbR'].forEach(function (k) { if (reps(S[k]) == null || isNaN(reps(S[k]))) p.push(LBL[k] + ': Wiederholungen eintragen (Zahl).'); });
   if (!S.videos) p.push('Bestätigen, dass die 6 Sprungvideos aufgenommen sind.');
   if (!S.einw) p.push('Einverständnis fehlt.');
@@ -144,7 +144,7 @@ function message() {
     'Name: ' + clean(S.name, 40),
     'Datum: ' + fmtD(S.datum),
     'Boxhöhe: ' + String(S.box).trim() + ' cm',
-    'Zeitlupe: ' + S.fps,
+    'Aufnahme: ' + S.fps,
     'SL Box Squat: L ' + reps(S.slsL) + ' | R ' + reps(S.slsR),
     'SL Bridge: L ' + reps(S.slhbL) + ' | R ' + reps(S.slhbR),
     'Unter 18: ' + (S.u18 ? 'ja, Eltern einverstanden' : 'nein'),
@@ -177,19 +177,19 @@ function vorbereitung() {
 
   app.appendChild(h('h2', null, 'Das brauchst du'));
   app.appendChild(h('div', { class: 'card' }, h('ul', null,
-    h('li', null, h('b', null, 'Handy mit Zeitlupe. '), 'iPhone: Einstellungen → Kamera → Slo-Mo aufnehmen → 240 fps. Android: Zeitlupe mit der höchsten Bildrate.'),
+    h('li', null, h('b', null, 'Handy, Video in maximaler Auflösung, normale Geschwindigkeit (keine Zeitlupe). '), 'iPhone: Einstellungen → Kamera → Video aufnehmen → 4K, 60 Bilder/s. Android: Kamera → Video → höchste Auflösung, wenn möglich mit 60 Bildern/s. Kein Zeitlupen-Modus.'),
     h('li', null, h('b', null, 'Stabile Box, Bank oder Stuhl, ca. 50 cm hoch. '), 'An die Wand stellen, keine Rollen, kein Klappstuhl. Bei jedem Test (auch beim Re-Test) dieselbe.'),
     h('li', null, h('b', null, 'Ebener, rutschfester Boden, '), 'Sportschuhe, kurze oder enge Hose (Füße und Knie gut sichtbar).'),
     h('li', null, h('b', null, 'Eine zweite Person '), 'zum Filmen und Zählen. Ohne Helfer: Handy aufstellen und vor einem Spiegel testen, damit du deine Knie siehst.'),
-    h('li', null, h('b', null, 'Helles Licht '), '(Tageslicht oder gut beleuchteter Raum), sonst wird die Zeitlupe dunkel oder flackert.'))));
+    h('li', null, h('b', null, 'Helles Licht '), '(Tageslicht oder gut beleuchteter Raum), sonst wird das Video dunkel oder unscharf.'))));
 
   app.appendChild(h('h2', null, 'So filmst du die Sprünge'));
   app.appendChild(h('div', { class: 'card' }, h('ol', null,
-    h('li', null, 'Handy ', h('b', null, 'hochkant'), ' (nicht quer!) ganz unten am Boden anlehnen, ca. 1,5–2 m vor dir. Man soll ', h('b', null, 'möglichst viel vom Körper'), ' sehen, ', h('b', null, 'insbesondere die Beine und den Boden'), '.'),
+    h('li', null, 'Handy ', h('b', null, 'hochkant'), ' (nicht quer!) ganz unten am Boden anlehnen, ca. 1,5–2 m vor dir. ', h('b', null, 'Stell dich mittig vor das Handy'), ', also in der Bildmitte und frontal zur Kamera, nicht seitlich versetzt. Man soll ', h('b', null, 'möglichst viel vom Körper'), ' sehen, ', h('b', null, 'insbesondere die Beine und den Boden'), '.'),
     h('li', null, h('b', null, 'Deine Füße müssen komplett im Bild sein'), ', vor dem Absprung, in der Luft und bei der Landung.'),
     h('li', null, 'Handy nicht bewegen, nicht zoomen. Kein Gegenlicht.'),
     h('li', null, 'Aufnahme starten, ', h('b', null, 'bevor'), ' du in die Hocke gehst, und erst stoppen, wenn du nach der Landung stehst.'),
-    h('li', null, h('b', null, 'Ein Video pro Sprung'), ' in Zeitlupe, also 6 Videos insgesamt.'))));
+    h('li', null, h('b', null, 'Ein Video pro Sprung'), ' in normaler Geschwindigkeit, also 6 Videos insgesamt.'))));
 
   app.appendChild(h('h2', null, 'Aufwärmen (10 min, jedes Mal gleich)'));
   app.appendChild(h('div', { class: 'card' }, h('ol', null,
@@ -219,14 +219,14 @@ function tests() {
     'Hände an die Hüfte, die bleiben dort während des ganzen Sprungs.',
     h('span', null, 'Schnell in die Hocke (so tief, wie es sich natürlich anfühlt) und sofort ', h('b', null, 'so hoch wie möglich'), ' springen.'),
     'In der Luft Beine und Füße gestreckt lassen. Auf den Fußballen landen, die Knie erst nach dem Bodenkontakt beugen. Auf derselben Stelle landen.',
-    h('span', null, h('b', null, '3 Versuche'), ', jeder als eigenes Zeitlupen-Video.')], null, 'https://youtu.be/rSaR_Aq38SQ'));
+    h('span', null, h('b', null, '3 Versuche'), ', jeder als eigenes Video.')], null, 'https://youtu.be/rSaR_Aq38SQ'));
 
   app.appendChild(testCard(2, 'Squat Jump (SJ)', [
     'Hände an die Hüfte.',
     h('span', null, 'Langsam in die Hocke (Knie ca. 90°), ', h('b', null, '2 Sekunden halten.')),
     h('span', null, 'Dann aus der Position ', h('b', null, 'so hoch wie möglich'), ' springen, ', h('b', null, 'ohne vorher noch einmal runterzugehen'), '. Genau das sehe ich im Video.'),
     'Beine und Füße in der Luft gestreckt, auf den Fußballen landen, Knie erst nach dem Bodenkontakt beugen.',
-    h('span', null, h('b', null, '3 Versuche'), ', jeder als eigenes Zeitlupen-Video.')], null, 'https://youtube.com/shorts/1BNnEMy_RyY'));
+    h('span', null, h('b', null, '3 Versuche'), ', jeder als eigenes Video.')], null, 'https://youtube.com/shorts/1BNnEMy_RyY'));
 
   app.appendChild(testCard(3, 'Single Leg Box Squat', [
     'Vor die Box stellen, Box ca. 50 cm. Auf einem Bein stehen, das andere leicht nach vorn halten. Arme vor der Brust verschränkt.',
@@ -254,7 +254,7 @@ function senden() {
     h('div', null, h('label', { class: 'f', style: 'margin-top:0' }, 'Datum'), h('input', { type: 'date', value: S.datum, onchange: function (e) { S.datum = e.target.value; save(); render(); } }))));
   c.appendChild(h('div', { class: 'g2' },
     h('div', null, h('label', { class: 'f' }, 'Boxhöhe (cm)'), h('input', { type: 'text', inputmode: 'numeric', maxlength: 3, value: S.box, oninput: function (e) { S.box = e.target.value; save(); }, onchange: function () { render(); } })),
-    h('div', null, h('label', { class: 'f' }, 'Zeitlupe'), h('select', { onchange: function (e) { S.fps = e.target.value; save(); render(); } },
+    h('div', null, h('label', { class: 'f' }, 'Aufnahme (Auflösung, Bildrate)'), h('select', { onchange: function (e) { S.fps = e.target.value; save(); render(); } },
       FPS.map(function (f) { var o = h('option', { value: f }, f || 'bitte wählen'); if (f === S.fps) o.selected = true; return o; })))));
   c.appendChild(h('label', { class: 'f' }, 'Notiz (optional)'));
   c.appendChild(h('input', { type: 'text', maxlength: 300, value: S.notiz, placeholder: 'z. B. Box war 48 cm, Kunstrasen statt Halle', oninput: function (e) { S.notiz = e.target.value; save(); }, onchange: function () { render(); } }));
@@ -267,7 +267,7 @@ function senden() {
     return h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: S[key], onchange: function (e) { S[key] = e.target.checked; if (key === 'u18' && !S.u18) S.eltern = false; save(); render(); } }), h('span', null, text));
   }
   var b = h('div', { class: 'card' },
-    box('videos', 'Ich habe die 6 Sprungvideos (3× CMJ, 3× Squat Jump) in Zeitlupe aufgenommen.'),
+    box('videos', 'Ich habe die 6 Sprungvideos (3× CMJ, 3× Squat Jump) in maximaler Auflösung und normaler Geschwindigkeit aufgenommen.'),
     box('einw', 'Ich bin einverstanden, dass Justus Böhm (PERFORM.) meine Videos und Werte zur Auswertung und für meinen Report nutzt. Ich schicke sie selbst, zum Beispiel über WhatsApp (Meta), die Videos auch per Cloud-Link. Justus veröffentlicht die Videos nicht und löscht seine Kopien spätestens 4 Wochen nach meinem Report. Meine Originale, meinen Chat und meine Cloud-Dateien lösche ich selbst. Ich kann die Einwilligung jederzeit widerrufen.'),
     box('u18', 'Ich bin unter 18.'));
   if (S.u18) b.appendChild(box('eltern', 'Ein Elternteil hat Justus direkt zugestimmt: zum Test und dazu, dass er meine Werte und Videos auswertet.'));
@@ -285,7 +285,7 @@ function senden() {
 
   app.appendChild(h('h2', null, 'Schritt 2 · Videos senden'));
   app.appendChild(h('div', { class: 'card' },
-    h('p', null, h('b', null, 'Wichtig: als Dokument senden, nicht als normales Video. '), 'Sonst verkleinert WhatsApp die Videos und die Zeitlupe ist für die Auswertung unbrauchbar.'),
+    h('p', null, h('b', null, 'Wichtig: als Dokument senden, nicht als normales Video. '), 'Sonst verkleinert WhatsApp die Videos und die Qualität reicht für die Auswertung nicht mehr.'),
     h('p', null, h('b', null, 'iPhone: '), 'Chat mit Justus → + → Dokument → „Fotos & Videos auswählen“ → die 6 Videos markieren → senden.'),
     h('p', null, h('b', null, 'Android: '), 'Chat mit Justus → Büroklammer → Dokument → „Durchsuchen“ bzw. Dateien → Ordner DCIM/Kamera → Videos per langem Tippen markieren → senden.'),
     h('p', null, 'Alternative: alle 6 Videos in einen iCloud- oder Google-Drive-Ordner und den Link schicken.'),
