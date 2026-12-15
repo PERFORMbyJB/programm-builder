@@ -445,7 +445,7 @@ function form(ctl, p, t) {
         Object.keys(FOCUS).map(function (f) { var o = h('option', { value: f }, f); if (t.focus === f) o.selected = true; return o; })))));
   if (!t.tests.length) c.appendChild(h('div', { class: 'hint' }, 'Mindestens einen Test auswählen.'));
   if (on(t, 'squat')) c.appendChild(grp('Kniebeuge (3–5 Wdh. knapp vor Technikabbruch)', 'Immer gleiche Tiefe (z. B. Box auf Parallelhöhe). 1RM nach Brzycki, am genauesten bei 3–5 Wdh.', ['load', 'reps'], 'squat'));
-  if (on(t, 'cmj')) c.appendChild(grp('Countermovement Jump', 'Bester von 3 Versuchen, Hände an der Hüfte. My Jump oder Zeitlupe.', ['cmj'], 'cmj'));
+  if (on(t, 'cmj')) c.appendChild(grp('Countermovement Jump', 'Bester von 3 Versuchen, Hände an der Hüfte. My Jump, Video in Normalgeschwindigkeit.', ['cmj'], 'cmj'));
   if (on(t, 'slcmj')) c.appendChild(grp('CMJ einbeinig', 'Hände an der Hüfte, schnelle Ausholbewegung, auf demselben Bein landen. Höhe aus My Jump. Bester von 3 je Bein.', ['slcmjL', 'slcmjR'], 'slcmj'));
   if (on(t, 'sj')) c.appendChild(grp('Squat Jump', 'Aus 90°-Position, 2 s halten, ohne Ausholbewegung. Bester von 3.', ['sj'], 'sj'));
   if (on(t, 'cmj') && on(t, 'sj')) c.appendChild(h('div', { class: 'grp' }, h('div', { class: 'gt' }, 'EUR-Orientierung (nur für dich, nicht im Report)'),
@@ -497,10 +497,10 @@ function importSelbsttest(raw) {
   if (!pl) { pl = { id: uid(), name: name, team: '', termine: [] }; D.players.push(pl); }
   var prev = pl.termine.length ? sortedT(pl)[pl.termine.length - 1] : null, nt = newTermin(prev);
   nt.date = date; nt.art = 'selbst'; nt.mode = 'normal'; nt.side = '';
-  nt.info = clean(['Box ' + (m['boxhöhe'] || '–'), 'Zeitlupe ' + (m.zeitlupe || '–'), m['unter 18'] && /^ja/i.test(m['unter 18']) ? 'U18, Eltern-Einverständnis bestätigt' : ''].filter(Boolean).join(' · '), 200); nt.tests = ['cmj', 'sj', 'slhb', 'sls'];
+  nt.info = clean(['Box ' + (m['boxhöhe'] || '–'), 'Aufnahme ' + (m.aufnahme || m.zeitlupe || '–'), m['unter 18'] && /^ja/i.test(m['unter 18']) ? 'U18, Eltern-Einverständnis bestätigt' : ''].filter(Boolean).join(' · '), 200); nt.tests = ['cmj', 'sj', 'slhb', 'sls'];
   nt.v.slsL = sls[0]; nt.v.slsR = sls[1]; nt.v.slhbL = slhb[0]; nt.v.slhbR = slhb[1];
   pl.termine.push(nt); sel.p = pl.id; sel.t = nt.id; save(); render();
-  alert('Übernommen.\nBoxhöhe: ' + (m['boxhöhe'] || '–') + ' · Zeitlupe: ' + (m.zeitlupe || '–') + (m['unter 18'] ? ' · Unter 18: ' + m['unter 18'] : '') + (m.notiz ? '\nNotiz: ' + m.notiz : '') + '\n\nJetzt CMJ und SJ aus den Videos (My Jump) eintragen.');
+  alert('Übernommen.\nBoxhöhe: ' + (m['boxhöhe'] || '–') + ' · Aufnahme: ' + (m.aufnahme || m.zeitlupe || '–') + (m['unter 18'] ? ' · Unter 18: ' + m['unter 18'] : '') + (m.notiz ? '\nNotiz: ' + m.notiz : '') + '\n\nJetzt CMJ und SJ aus den Videos (My Jump) eintragen.');
 }
 
 function loadLib(src) {
@@ -711,7 +711,7 @@ function draw() {
     on(t, 'dj') || on(t, 'sldj') ? 'RSI = Sprunghöhe (m) ÷ Bodenkontakt (s). ' : '',
     hasLR ? (t.mode === 'reha' && t.side ? 'LSI = betroffene Seite in % der gesunden. ' : 'Seiten % = schwächere Seite in % der stärkeren. ') : '',
     pr ? 'Grau = Veränderung unter 5 % (Messschwankung). ' : '',
-    t.art === 'selbst' ? 'Selbsttest: Sprünge per Zeitlupen-Video ausgewertet (My Jump), Wiederholungen selbst gezählt' + (t.info && /Box/.test(t.info) ? ' (' + t.info.split(' · ').slice(0, 2).join(', ') + ')' : '') + '. ' : '',
+    t.art === 'selbst' ? 'Selbsttest: Sprünge per Video in Normalgeschwindigkeit ausgewertet (My Jump), Wiederholungen selbst gezählt' + (t.info && /Box/.test(t.info) ? ' (' + t.info.split(' · ').slice(0, 2).map(function (q) { return q.replace(/^Zeitlupe /, 'Aufnahme '); }).join(', ') + ')' : '') + '. ' : '',
     t.mode === 'reha' ? 'Keine medizinische Beurteilung, keine Freigabe für Training oder Spiel.' : 'Leistungstest für gesunde Spieler, kein medizinischer Befund. Bei Schmerzen oder Verletzungen Training nur nach ärztlicher bzw. physiotherapeutischer Freigabe.'));
 
   pg.appendChild(h('div', { class: 'pf' },
