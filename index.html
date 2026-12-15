@@ -64,6 +64,19 @@ header {
 }
 .sidebar-head h3 { font-size:11px; font-weight:800; letter-spacing:1.5px; text-transform:uppercase; color:var(--text2); }
 .prog-list { overflow-y:auto; flex:1; padding:8px; }
+.side-tools { padding:8px 10px 6px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:6px; }
+.side-tools input, .side-tools select { width:100%; background:var(--bg3); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:7px 9px; font:inherit; font-size:12px; min-height:32px; }
+.side-row { display:flex; gap:6px; }
+.side-row select { flex:1; min-width:0; }
+.side-row button { flex:none; background:var(--bg3); color:var(--text2); border:1px solid var(--border); border-radius:8px; padding:0 9px; cursor:pointer; font-size:13px; min-height:32px; }
+.side-row button:hover { color:var(--text); border-color:var(--accent2); }
+.side-count { font-size:10.5px; color:var(--text2); padding:0 2px; }
+.folder-head { display:flex; align-items:center; gap:6px; padding:8px 6px 6px; margin-top:6px; font-size:11px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; color:var(--text2); cursor:pointer; user-select:none; border-radius:6px; }
+.folder-head:hover { color:var(--text); background:var(--bg3); }
+.folder-head .fn { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.folder-head .fc { font-weight:700; opacity:.8; }
+.folder-head .fa { color:var(--accent2); }
+.prog-item.in-folder { margin-left:8px; }
 .prog-item {
   padding:11px 13px; border-radius:9px; cursor:pointer; margin-bottom:4px;
   border:1px solid transparent; transition:all .15s;
@@ -431,6 +444,15 @@ textarea.form-control { resize:vertical; min-height:60px; }
       <h3>Programme</h3>
       <button class="btn btn-primary btn-sm" onclick="newProgram()">+ Neu</button>
     </div>
+    <div class="side-tools">
+      <input type="search" id="side-q" placeholder="Suchen (Name, Ordner, Kategorie)" aria-label="Programme suchen" oninput="sideSet('q', this.value)">
+      <select id="side-cat" aria-label="Nach Kategorie filtern" onchange="sideSet('cat', this.value)"></select>
+      <div class="side-row">
+        <select id="side-sort" aria-label="Sortierung" onchange="sideSet('sort', this.value)"><option value="">Reihenfolge</option><option value="name">Name (A–Z)</option></select>
+        <button type="button" onclick="autoFolders()" title="Ordner automatisch aus dem ersten Wort des Namens vorschlagen (z. B. „Robin Woche 12“ → Ordner „Robin“)" aria-label="Ordner automatisch anlegen">📁</button>
+      </div>
+      <div class="side-count" id="side-count"></div>
+    </div>
     <div class="prog-list" id="prog-list"></div>
     <div class="backup-box">
       <div class="backup-btns">
@@ -448,6 +470,7 @@ textarea.form-control { resize:vertical; min-height:60px; }
     <div class="prog-meta-bar" id="prog-meta-bar" style="display:none">
       <h2 id="prog-name" contenteditable="true" spellcheck="false" onblur="saveProgName()">Programmname</h2>
       <div class="meta-tag">🏋️ <input type="text" class="meta-input" id="prog-category" list="cat-list" onchange="saveMeta()"></div>
+      <div class="meta-tag" title="Ordner, z. B. Spielername. Leer = ohne Ordner">📁 <input type="text" class="meta-input" id="prog-folder" list="folder-list" placeholder="Ordner" maxlength="40" onchange="saveMeta()"></div>
       <div class="meta-tag">📅 <input type="number" id="prog-weeks" min="1" max="52" value="4" style="width:36px" onchange="saveMeta()"> Wochen</div>
       <div class="meta-tag">🎯 <input type="text" class="meta-input" id="prog-level" list="level-list" onchange="saveMeta()"></div>
       <div id="prog-vol-badge" class="vol-badge"></div>
@@ -503,6 +526,7 @@ textarea.form-control { resize:vertical; min-height:60px; }
       <label>Level</label>
       <input type="text" class="form-control" id="f-level" list="level-list" placeholder="z.B. Anfänger, Fortgeschritten, Elite…" value="Fortgeschritten">
       <datalist id="level-list"></datalist>
+      <datalist id="folder-list"></datalist>
     </div>
     <div class="form-group">
       <label>Beschreibung (optional)</label>
@@ -707,6 +731,7 @@ function sanitizeProgram(p) {
   p.id = fixId(p.id);
   p.name = str(p.name); p.category = str(p.category); p.level = str(p.level);
   p.description = str(p.description); p.notes = str(p.notes);
+  p.folder = str(p.folder).trim().slice(0, 40);
   const weeks = parseInt(p.weeks, 10);
   p.weeks = weeks > 0 ? weeks : 1;
 
@@ -820,23 +845,86 @@ function load() {
 // ────────────────────────────────────────────────────────
 function render() { renderSidebar(); if (activeProg !== null) renderEditor(); }
 
+const SIDE_KEY = 'perform_builder_side';
+let SIDE = (function () {
+  try { const o = JSON.parse(lsGet(SIDE_KEY, '{}')); if (o && typeof o === 'object' && !Array.isArray(o)) return { q: '', cat: typeof o.cat === 'string' ? o.cat : '', sort: o.sort === 'name' ? 'name' : '', closed: Array.isArray(o.closed) ? o.closed.filter(x => typeof x === 'string').slice(0, 200) : [] }; } catch (e) {}
+  return { q: '', cat: '', sort: '', closed: [] };
+})();
+function saveSide() { lsSet(SIDE_KEY, JSON.stringify({ cat: SIDE.cat, sort: SIDE.sort, closed: SIDE.closed })); }
+function sideSet(k, v) { SIDE[k] = v; saveSide(); renderSidebar(); }
+function toggleFolder(f) {
+  const i = SIDE.closed.indexOf(f);
+  if (i >= 0) SIDE.closed.splice(i, 1); else SIDE.closed.push(f);
+  saveSide(); renderSidebar();
+}
+
+// Ordner automatisch aus dem ersten Wort des Namens vorschlagen (nur Programme ohne Ordner, nur wenn ≥ 2 Programme dasselbe Wort haben)
+function autoFolders() {
+  const SKIP = new Set(['plan','pläne','training','trainings','trainingsplan','woche','wochen','programm','kopie','test','block','baukasten','allgemein','athletik','reha','explosiveness','reactivity','orm']);
+  const groups = {};
+  programs.forEach((p, i) => {
+    if (p.folder) return;
+    const w = String(p.name || '').trim().split(/\s+/)[0] || '';
+    if (w.length < 2 || !/^[A-Za-zÄÖÜäöüß]/.test(w) || SKIP.has(w.toLowerCase())) return;
+    const k = w.toLowerCase();
+    (groups[k] = groups[k] || { name: w, idx: [] }).idx.push(i);
+  });
+  const hits = Object.keys(groups).map(k => groups[k]).filter(g => g.idx.length >= 2);
+  if (!hits.length) { alert('Kein Vorschlag: Es gibt keine zwei Programme ohne Ordner, die mit demselben Namen beginnen.\n\nOrdner kannst du auch oben im Programm im Feld 📁 festlegen.'); return; }
+  const txt = hits.map(g => '• ' + g.name + ' (' + g.idx.length + ' Programme)').join('\n');
+  if (!confirm('Diese Ordner anlegen?\n\n' + txt + '\n\nDie Programme selbst bleiben unverändert, nur das Feld „Ordner“ wird gesetzt. Du kannst es jederzeit ändern.')) return;
+  hits.forEach(g => g.idx.forEach(i => { programs[i].folder = g.name.slice(0, 40); }));
+  save(); render(); updateMetaDatalists();
+}
+
 function renderSidebar() {
   const list = document.getElementById('prog-list');
+  const COLORS = {'Explosiveness':'#f59e0b','Reactivity':'#06b6d4','Force Transfer':'#8b5cf6','ORM':'#ec4899','Allgemein':'#3b82f6','Athletik':'#22c55e','Reha':'#f97316'};
+  // Filter-Auswahl (Kategorien aus den vorhandenen Programmen)
+  const catSel = document.getElementById('side-cat');
+  if (catSel) {
+    const cats = [...new Set(programs.map(p => p.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
+    if (SIDE.cat && cats.indexOf(SIDE.cat) < 0) SIDE.cat = '';
+    catSel.innerHTML = '<option value="">Alle Kategorien</option>' + cats.map(c => `<option value="${esc(c)}"${c === SIDE.cat ? ' selected' : ''}>${esc(c)}</option>`).join('');
+    document.getElementById('side-sort').value = SIDE.sort;
+    const q = document.getElementById('side-q'); if (q.value !== SIDE.q) q.value = SIDE.q;
+  }
   if (programs.length === 0) {
     list.innerHTML = '<div class="sidebar-empty">Noch keine Programme.<br>Klicke "+ Neu".</div>';
+    document.getElementById('side-count').textContent = '';
     return;
   }
-  const COLORS = {'Explosiveness':'#f59e0b','Reactivity':'#06b6d4','Force Transfer':'#8b5cf6','ORM':'#ec4899','Allgemein':'#3b82f6','Athletik':'#22c55e','Reha':'#f97316'};
-  list.innerHTML = programs.map((p,i) =>
-    `<div class="prog-item${i===activeProg?' active':''}" onclick="selectProg(${i})">
+  const needle = SIDE.q.trim().toLowerCase();
+  let items = programs.map((p, i) => ({ p, i })).filter(({ p }) =>
+    (!SIDE.cat || p.category === SIDE.cat) &&
+    (!needle || (p.name + ' ' + (p.folder || '') + ' ' + (p.category || '')).toLowerCase().indexOf(needle) >= 0));
+  if (SIDE.sort === 'name') items.sort((a, b) => String(a.p.name).localeCompare(String(b.p.name), 'de', { numeric: true, sensitivity: 'base' }));
+  const filtered = !!(needle || SIDE.cat);
+  document.getElementById('side-count').textContent = filtered ? items.length + ' von ' + programs.length + ' Programmen' : programs.length + ' Programme';
+  if (!items.length) { list.innerHTML = '<div class="sidebar-empty">Kein Programm gefunden.<br>Suche oder Kategorie-Filter ändern.</div>'; return; }
+
+  const row = ({ p, i }, inFolder) =>
+    `<div class="prog-item${i===activeProg?' active':''}${inFolder?' in-folder':''}" onclick="selectProg(${i})">
       <div class="prog-item-dot" style="background:${COLORS[p.category]||'#3b82f6'}"></div>
       <div class="prog-item-info">
         <div class="prog-item-name">${esc(p.name)}</div>
         <div class="prog-item-meta">${esc(p.category)} · ${esc(p.weeks)}W · ${p.sessions.length} Einheiten</div>
       </div>
       <button class="prog-item-del" onclick="event.stopPropagation();deleteProg(${i})" title="Löschen">✕</button>
-    </div>`
-  ).join('');
+    </div>`;
+
+  const anyFolder = programs.some(p => p.folder);
+  if (!anyFolder) { list.innerHTML = items.map(it => row(it, false)).join(''); return; }
+  const groups = new Map();
+  items.forEach(it => { const f = it.p.folder || ''; if (!groups.has(f)) groups.set(f, []); groups.get(f).push(it); });
+  const names = [...groups.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, 'de', { sensitivity: 'base' }));
+  if (groups.has('')) names.push('');
+  list.innerHTML = names.map(f => {
+    const its = groups.get(f), open = filtered || SIDE.closed.indexOf(f) < 0, hasActive = its.some(it => it.i === activeProg);
+    return `<div class="folder-head" role="button" tabindex="0" aria-expanded="${open}" data-f="${esc(f)}" onclick="toggleFolder(this.dataset.f)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleFolder(this.dataset.f)}">
+      <span>${open ? '▾' : '▸'}</span><span class="fn">${f ? '📁 ' + esc(f) : 'Ohne Ordner'}</span>${!open && hasActive ? '<span class="fa">●</span>' : ''}<span class="fc">${its.length}</span></div>` +
+      (open ? its.map(it => row(it, true)).join('') : '');
+  }).join('');
 }
 
 function selectProg(i) {
@@ -854,6 +942,7 @@ function renderEditor() {
   // Meta bar
   document.getElementById('prog-name').textContent = p.name;
   document.getElementById('prog-category').value = p.category;
+  document.getElementById('prog-folder').value = p.folder || '';
   document.getElementById('prog-weeks').value = p.weeks;
   document.getElementById('prog-level').value = p.level;
   document.getElementById('prog-notes').value = p.notes || '';
@@ -1499,6 +1588,7 @@ function saveMeta() {
   const p = programs[activeProg];
   if (!p) return;
   p.category = document.getElementById('prog-category').value;
+  p.folder   = document.getElementById('prog-folder').value.trim().slice(0, 40);
   p.weeks    = +document.getElementById('prog-weeks').value;
   p.level    = document.getElementById('prog-level').value;
   p.notes    = document.getElementById('prog-notes').value;
@@ -1518,6 +1608,8 @@ function updateMetaDatalists() {
   const catList = document.getElementById('cat-list');
   const levelList = document.getElementById('level-list');
   if (catList) catList.innerHTML = [...cats].map(c => `<option value="${esc(c)}">`).join('');
+  const folderList = document.getElementById('folder-list');
+  if (folderList) folderList.innerHTML = [...new Set(programs.map(p => p.folder).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'de')).map(f => `<option value="${esc(f)}">`).join('');
   if (levelList) levelList.innerHTML = [...levels].map(l => `<option value="${esc(l)}">`).join('');
 }
 
