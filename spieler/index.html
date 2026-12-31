@@ -82,6 +82,11 @@ h2{font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;
 .setrow input.fill{border-color:var(--acc);background:var(--card2)}
 .setrow input.bad{border-color:var(--red)}
 .setrow input:focus{border-color:var(--acc)}
+.sethead.run,.setrow.run{grid-template-columns:30px 1.4fr 1fr 1fr}
+.sethead.run.tot,.setrow.run.tot{grid-template-columns:1.4fr 1fr 1fr}
+.setrow.run{margin-top:8px}
+.sethead.hfr,.setrow.hfr{grid-template-columns:1fr 1fr}
+.runsum{font-size:13px;font-weight:700;margin-top:8px}
 .stp{display:flex;align-items:center;justify-content:space-between;background:var(--card2);border-radius:12px;margin-top:10px}
 .stp button{width:56px;min-height:48px;font-size:24px;font-weight:700;border-radius:12px}
 .stp b{font-size:13.5px}
@@ -162,6 +167,8 @@ var LIM = { code: 200000, raw: 400000, sessions: 14, blocks: 12, ex: 40, cols: 1
 var UMFANG = ['0', '1', '2', '3', '4', '5+'];
 var SKIP = { zeit: 'Keine Zeit', geraet: 'Kein Gerät / Platz', coach: 'Mit Coach abgesprochen', sonst: 'Sonstiges' };
 var CONSENT_TEXT = 'Ich willige ein, dass meine Angabe zu Beschwerden (Ja/Nein) auf Grundlage meiner Einwilligung aus Anamnese/Betreuungsvereinbarung verarbeitet wird. Widerruf jederzeit möglich.';
+var HF_CONSENT = 'Ich willige ein, dass mein Puls (Gesundheitsangabe) von PERFORM. (Justus Böhm) zur Steuerung meines Trainings verarbeitet wird. Freiwillig, unter 18 nur mit Zustimmung eines Elternteils. Widerruf jederzeit: Häkchen entfernen und Justus kurz schreiben.';
+var RUN_MAX = 5, IV_MAX = 30;
 var PAIN_HINT = 'Bitte kurz direkt melden, ohne Diagnose. Bei Schmerz, Schwellung oder Instabilität Training pausieren.';
 
 /* ───────── Helfer ───────── */
@@ -331,10 +338,19 @@ function sanitizeRec(o) {
   });
   var consent = o.consent === true;
   if (!consent) ans.beschwerden = null;
-  return { v: 1, uid: typeof o.uid === 'string' && /^[0-9a-f]{16}$/.test(o.uid) ? o.uid : rid(), plan: plan, log: log, notes: notes, xn: xn, ans: ans, consent: consent, consentAt: consent ? str(o.consentAt, 30) : '', name: typeof o.name === 'string' ? o.name.slice(0, 60) : '', exportedAt: str(o.exportedAt, 30) };
+  var consentHf = o.consentHf === true, runs = {};
+  if (isObj(o.runs)) Object.keys(o.runs).slice(0, 50).forEach(function (sid) {
+    if (!idOk(sid) || sid === '__proto__' || !Array.isArray(o.runs[sid])) return;
+    var list = o.runs[sid].slice(0, RUN_MAX).filter(isObj).map(function (r) {
+      return { d: cleanVal(r.d), m: cleanVal(r.m), s: cleanVal(r.s), p: consentHf ? cleanVal(r.p) : '', x: consentHf ? cleanVal(r.x) : '',
+        iv: (Array.isArray(r.iv) ? r.iv.slice(0, IV_MAX) : []).filter(isObj).map(function (v) { return { d: cleanVal(v.d), m: cleanVal(v.m), s: cleanVal(v.s) }; }) };
+    });
+    if (list.length) runs[sid] = list;
+  });
+  return { v: 1, uid: typeof o.uid === 'string' && /^[0-9a-f]{16}$/.test(o.uid) ? o.uid : rid(), plan: plan, log: log, notes: notes, xn: xn, ans: ans, consent: consent, consentAt: consent ? str(o.consentAt, 30) : '', runs: runs, consentHf: consentHf, consentHfAt: consentHf ? str(o.consentHfAt, 30) : '', name: typeof o.name === 'string' ? o.name.slice(0, 60) : '', exportedAt: str(o.exportedAt, 30) };
 }
 function rid() { var a = new Uint8Array(8); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (b) { return pad(b.toString(16)); }).join(''); }
-function newRec(plan) { return { v: 1, uid: rid(), plan: plan, log: {}, notes: {}, xn: {}, ans: emptyAns(), consent: false, consentAt: '', name: '', exportedAt: '' }; }
+function newRec(plan) { return { v: 1, uid: rid(), plan: plan, log: {}, notes: {}, xn: {}, ans: emptyAns(), consent: false, consentAt: '', runs: {}, consentHf: false, consentHfAt: '', name: '', exportedAt: '' }; }
 function loadRec(id) {
   var raw = lsGet(PFX + id, null); if (!raw) return null;
   try { return sanitizeRec(JSON.parse(raw)); }
@@ -400,6 +416,86 @@ function ensureSets(sid, x) {
   return rec.log[sid][x.id];
 }
 function rpeOk(v) { var n = nz(v); return v === '' || (n != null && n >= 1 && n <= 10); }
+
+/* ───────── Läufe ───────── */
+function inRange(n, lo, hi) { return n != null && n >= lo && n <= hi ? n : null; }
+function runSek(v) { if (!v.m && !v.s) return null; return inRange(Math.round(((nz(v.m) || 0) * 60 + (nz(v.s) || 0)) * 100) / 100, 0.01, 86400); }
+function hfBad(v) { return v !== '' && inRange(nz(v), 30, 250) == null; }
+function fmtZeit(sek) { if (sek == null) return ''; var h_ = Math.floor(sek / 3600), m = Math.floor((sek % 3600) / 60), s = Math.round((sek % 60) * 100) / 100; var ss = (s < 10 ? '0' : '') + String(s).replace('.', ','); return (h_ ? h_ + ':' + pad(m) : String(m)) + ':' + ss + (h_ ? ' h' : ' min'); }
+function fmtPace(meter, sek) { if (!meter || !sek) return ''; var p = Math.round(sek / meter * 1000); return Math.floor(p / 60) + ':' + pad(p % 60) + ' /km'; }
+function ivOut(v) { var d = inRange(nz(v.d), 1, 200000), t = runSek(v); return d == null && t == null ? null : { meter: d, sek: t }; }
+function runOut(r) {
+  var o = ivOut(r), iv = r.iv.map(ivOut).filter(Boolean);
+  var p = rec.consentHf ? inRange(nz(r.p), 30, 250) : null, x = rec.consentHf ? inRange(nz(r.x), 30, 250) : null;
+  if (!o && !iv.length && p == null && x == null) return null;
+  return { meter: o ? o.meter : null, sek: o ? o.sek : null, intervalle: iv, puls: p, pulsMax: x };
+}
+function runsOf(sid) { return (rec.runs && Object.prototype.hasOwnProperty.call(rec.runs, sid) && rec.runs[sid]) || []; }
+function runsOut(sid) { return runsOf(sid).map(runOut).filter(Boolean); }
+function runText(o, puls) {
+  var out = [], t = [o.meter ? o.meter + ' m' : '', fmtZeit(o.sek), fmtPace(o.meter, o.sek)].filter(Boolean).join(' · ');
+  if (t) out.push(t);
+  if (o.intervalle.length) out.push('Intervalle: ' + o.intervalle.map(function (v, i) { return (i + 1) + ') ' + [v.meter ? v.meter + ' m' : '', fmtZeit(v.sek)].filter(Boolean).join(' in '); }).join(', '));
+  if (puls && (o.puls != null || o.pulsMax != null)) out.push('Puls ' + [o.puls != null ? 'Ø ' + o.puls : '', o.pulsMax != null ? 'max ' + o.pulsMax : ''].filter(Boolean).join(', '));
+  return out.join(' — ');
+}
+/* Widerruf gilt für alle gespeicherten Wochen auf diesem Gerät */
+function dropPulseElsewhere() {
+  readIndex().forEach(function (x) {
+    if (x.id === rec.plan.id) return;
+    var r = loadRec(x.id); if (!r) return;
+    r.consentHf = false; r.consentHfAt = '';
+    Object.keys(r.runs).forEach(function (k) { r.runs[k].forEach(function (q) { q.p = ''; q.x = ''; }); });
+    lsSet(PFX + x.id, JSON.stringify(r));
+  });
+}
+function runSection(s) {
+  var box = h('div');
+  function list() { if (!rec.runs) rec.runs = {}; return rec.runs[s.id] || (rec.runs[s.id] = []); }
+  function field(obj, key, label, aria, after, mode) {
+    var el = h('input', { type: 'text', inputmode: mode || 'numeric', placeholder: label, value: obj[key], maxlength: 6, autocomplete: 'off', 'aria-label': aria });
+    function mark() { el.classList.toggle('fill', !!el.value); el.classList.toggle('bad', ((key === 'p' || key === 'x') && hfBad(obj[key])) || (key === 'd' && obj[key] !== '' && inRange(nz(obj[key]), 1, 200000) == null)); }
+    el.addEventListener('input', function () {
+      var v = key === 's' ? el.value.replace(/,/g, '.').replace(/[^0-9.]/g, '') : el.value.replace(/[^0-9]/g, '');
+      if (v !== el.value) el.value = v;
+      obj[key] = v; mark(); save(); after();
+    });
+    mark(); return el;
+  }
+  function paint() {
+    box.textContent = '';
+    var runs = runsOf(s.id);
+    runs.forEach(function (r, ri) {
+      var sum = h('div', { class: 'runsum' }), n = 'Lauf ' + (ri + 1);
+      function upd() { var o = runOut(r); sum.textContent = o ? fmtPace(o.meter, o.sek) && 'Pace ' + fmtPace(o.meter, o.sek) : ''; }
+      var card = h('div', { class: 'card' }, h('div', { class: 'title', text: n }),
+        h('div', { class: 'sethead run tot' }, h('span', { text: 'Meter gesamt' }), h('span', { text: 'Min' }), h('span', { text: 'Sek' })),
+        h('div', { class: 'setrow run tot' }, field(r, 'd', 'Meter', n + ' Meter', upd), field(r, 'm', 'Min', n + ' Minuten', upd), field(r, 's', 'Sek', n + ' Sekunden', upd, 'decimal')),
+        sum);
+      if (r.iv.length) card.appendChild(h('div', { class: 'sethead run' }, h('span', { text: '#' }), h('span', { text: 'Meter' }), h('span', { text: 'Min' }), h('span', { text: 'Sek' })));
+      r.iv.forEach(function (v, i) {
+        var a = n + ' Intervall ' + (i + 1);
+        card.appendChild(h('div', { class: 'setrow run' }, h('span', { class: 'sn', text: String(i + 1) }), field(v, 'd', 'Meter', a + ' Meter', upd), field(v, 'm', 'Min', a + ' Minuten', upd), field(v, 's', 'Sek', a + ' Sekunden', upd, 'decimal')));
+      });
+      card.appendChild(h('div', { class: 'xt' },
+        h('button', { class: 'btn', type: 'button', text: '+ Intervall', onclick: function () { if (r.iv.length >= IV_MAX) return; var l = r.iv[r.iv.length - 1]; r.iv.push({ d: l ? l.d : '', m: '', s: '' }); save(); paint(); } }),
+        r.iv.length ? h('button', { class: 'btn', type: 'button', text: '− Intervall', onclick: function () { var l = r.iv[r.iv.length - 1]; if ((l.m || l.s) && !confirm('Intervall ' + r.iv.length + ' enthält eine Zeit. Trotzdem entfernen?')) return; r.iv.pop(); save(); paint(); } }) : null));
+      var cb = h('input', { type: 'checkbox', checked: rec.consentHf ? true : null, onchange: function () {
+        if (!cb.checked && Object.keys(rec.runs).some(function (k) { return rec.runs[k].some(function (q) { return q.p || q.x; }); }) && !confirm('Alle eingetragenen Pulswerte werden gelöscht. Fortfahren?')) { cb.checked = true; return; }
+        rec.consentHf = cb.checked; rec.consentHfAt = cb.checked ? new Date().toISOString() : '';
+        if (!cb.checked) { Object.keys(rec.runs).forEach(function (k) { rec.runs[k].forEach(function (q) { q.p = ''; q.x = ''; }); }); dropPulseElsewhere(); }
+        save(); render();
+      } });
+      card.appendChild(h('label', { class: 'consent' }, cb, h('span', null, h('span', { class: 'req', text: 'Freiwillig · Puls eintragen' }), HF_CONSENT)));
+      if (rec.consentHf) card.appendChild(h('div', { class: 'setrow hfr', style: 'margin-top:8px' }, field(r, 'p', 'Puls Ø', n + ' Puls Durchschnitt', upd), field(r, 'x', 'Puls max', n + ' Puls maximal', upd)));
+      card.appendChild(h('div', { class: 'xt' }, h('button', { class: 'btn', type: 'button', text: 'Lauf entfernen', onclick: function () { if (runOut(r) && !confirm(n + ' wirklich entfernen?')) return; runs.splice(ri, 1); if (!runs.length) delete rec.runs[s.id]; save(); paint(); } })));
+      upd(); box.appendChild(card);
+    });
+    if (runs.length < RUN_MAX) box.appendChild(h('button', { class: 'btn full', type: 'button', text: runs.length ? '+ Weiterer Lauf' : '+ Lauf eintragen', onclick: function () { list().push({ d: '', m: '', s: '', p: '', x: '', iv: [] }); save(); paint(); } }));
+  }
+  paint();
+  return box;
+}
 
 /* ───────── Navigation ───────── */
 var view = { name: 'start', si: 0 }, startError = '';
@@ -501,6 +597,7 @@ function viewSession() {
     out.push(h('h2', null, h('span', { class: 'dot', style: 'background:' + b.color }), b.name || 'Block'));
     b.ex.forEach(function (x) { out.push(exCard(s, x, upd)); });
   });
+  out.push(h('h2', { text: 'Lauf' }), runSection(s));
   if (!rec.notes) rec.notes = {};
   var cm = h('textarea', { maxlength: 500, placeholder: 'z. B. Übung getauscht, Last zu leicht, wenig Zeit. Bitte keine Gesundheitsangaben.', 'aria-label': 'Kommentar zur Einheit', value: rec.notes[s.id] || '' });
   cm.addEventListener('input', function () { var v = cm.value.slice(0, 500); if (v.trim()) rec.notes[s.id] = v; else delete rec.notes[s.id]; save(); });
@@ -586,6 +683,7 @@ function missing() {
   if (a.beschwerden == null) m.push('Beschwerden');
   var bad = false; rec.plan.sessions.forEach(function (s) { allEx(s).forEach(function (x) { var z = skipped(s.id, x) ? null : setsOf(s.id, x); if (z && z.some(function (q) { return !rpeOk(q.e); })) bad = true; }); });
   if (bad) m.push('RPE-Werte zwischen 1 und 10');
+  if (rec.consentHf && rec.plan.sessions.some(function (s) { return runsOf(s.id).some(function (r) { return hfBad(r.p) || hfBad(r.x); }); })) m.push('Puls zwischen 30 und 250');
   return m;
 }
 function viewWeek() {
@@ -637,7 +735,8 @@ function buildExport() {
   return {
     app: 'perform-player', v: 1, id: rec.uid, planId: p.id, titel: p.title, kuerzel: p.ref, woche: p.week, name: str(rec.name, 60),
     sessions: p.sessions.map(function (s) {
-      return { id: s.id, name: s.name, kommentar: str((rec.notes || {})[s.id], 500), ex: allEx(s).map(function (x) {
+      var laeufe = runsOut(s.id);
+      var se = { id: s.id, name: s.name, kommentar: str((rec.notes || {})[s.id], 500), ex: allEx(s).map(function (x) {
         var z = skipped(s.id, x) ? [] : (setsOf(s.id, x) || []).filter(filled);
         if (!z.length) return null;
         var vg = {}; p.cols.forEach(function (c, i) { if (x.m[i]) vg[c.l] = x.m[i]; });
@@ -646,9 +745,11 @@ function buildExport() {
         var q = xnOf(s.id, x); if (!q || !(q.g || (q.n || '').trim())) return null;
         return { id: x.id, name: x.name, grund: q.g ? SKIP[q.g] : '', notiz: str(q.n, 200) };
       }).filter(Boolean) };
+      if (laeufe.length) se.laeufe = laeufe;
+      return se;
     }),
     antworten: { umfang: a.umfang, belastung: a.belastung, schlaf: a.schlaf, beschwerden: a.beschwerden, anmerkung: str(a.anmerkung, 500) },
-    einwilligung: { beschwerden: rec.consent, zeitpunkt: rec.consentAt },
+    einwilligung: { beschwerden: rec.consent, zeitpunkt: rec.consentAt, puls: rec.consentHf, pulsZeitpunkt: rec.consentHfAt },
     exportiert: new Date().toISOString()
   };
 }
@@ -714,6 +815,7 @@ function printWeek() {
       page.appendChild(h('table', { class: 'pt' }, h('colgroup', null, h('col', { style: 'width:30%' }), h('col', { style: 'width:30%' }), h('col', { style: 'width:40%' })),
         h('thead', null, h('tr', null, h('th', { text: 'Übung' }), h('th', { text: 'Vorgabe' }), h('th', { text: 'Ist (Wdh/Zeit × Last @RPE)' }))), tb));
     });
+    runsOut(s.id).forEach(function (o, i) { page.appendChild(h('div', { class: 'pn', text: 'Lauf ' + (i + 1) + ': ' + runText(o, true) })); });
     var kc = ((rec.notes || {})[s.id] || '').trim();
     if (kc) page.appendChild(h('div', { class: 'pn', text: 'Kommentar: ' + kc }));
     root.appendChild(page);
